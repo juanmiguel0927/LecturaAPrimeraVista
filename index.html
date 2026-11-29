@@ -11,7 +11,14 @@
     <meta name="description" content="Aplicación interactiva de lectura a primera vista para guitarra y otros instrumentos.">
     <meta name="theme-color" content="#10b981">
     <link rel="icon" type="image/jpeg" href="ICO.jpg">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261124">
+    <style>
+        /* Estilos críticos inline del splash para evitar parpadeo sin estilo mientras carga styles.css en GitHub Pages */
+        #web-splash-screen{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;background:linear-gradient(180deg,#0B1120 0%,#111827 50%,#06281E 100%);transition:opacity .5s ease-out,visibility .5s ease-out}
+        #web-splash-screen.splash-fade-out{opacity:0;visibility:hidden;pointer-events:none}
+        #web-splash-screen .web-splash-icon-ring{width:210px;height:210px;padding:18px;border-radius:9999px;background:rgba(16,185,129,.1);border:2px solid rgba(52,211,153,.4);display:flex;align-items:center;justify-content:center;overflow:hidden}
+        #web-splash-screen .web-splash-icon{width:100%;height:100%;max-width:174px;max-height:174px;border-radius:9999px;object-fit:cover}
+    </style>
 </head>
 
 <body class="bg-zinc-900 text-white flex flex-col items-center p-2 sm:p-4 min-h-screen">
@@ -674,7 +681,7 @@
                     <!-- Reproductor de Grabación de la Sesión -->
                     <div id="session-recording-container" class="hidden mb-6 bg-zinc-900 p-3 rounded-xl border border-zinc-700 flex flex-col items-center">
                         <span class="text-xs text-emerald-400 font-bold mb-2 uppercase tracking-wider">🎙️ Grabación de tu práctica:</span>
-                        <audio id="session-audio-player" controls class="w-full h-10 rounded"></audio>
+                        <audio id="session-audio-player" controls playsinline preload="metadata" class="w-full h-10 rounded"></audio>
                     </div>
                     <button id="close-results-btn" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-6 rounded-full shadow-lg transform hover:scale-105 transition-all duration-300 w-full">Continuar (Enter/Espacio)</button>
                 </div>
@@ -891,7 +898,7 @@
     
     <div id="tutorial-highlight-overlay" class="tutorial-highlight-overlay hidden"></div>
     
-    <script src="script.js" defer></script>
+    <script src="script.js?v=20261124" defer></script>
 </body>
 </html>
 
