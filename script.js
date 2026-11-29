@@ -1013,32 +1013,85 @@ async function toggleMidi(enable) {
     }
 }
 
+function getSupportedRecordingMimeType() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+        return '';
+    }
+    const testAudio = document.createElement('audio');
+    const candidates = [
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/aac'
+    ];
+    for (const mime of candidates) {
+        if (MediaRecorder.isTypeSupported(mime) && testAudio.canPlayType(mime) !== '') {
+            return mime;
+        }
+    }
+    for (const mime of candidates) {
+        if (MediaRecorder.isTypeSupported(mime)) {
+            return mime;
+        }
+    }
+    return '';
+}
+
 function startSessionRecording() {
     state.recordedChunks = [];
     if (ui.sessionAudioPlayer) {
         ui.sessionAudioPlayer.pause();
-        ui.sessionAudioPlayer.currentTime = 0;
+        try { ui.sessionAudioPlayer.currentTime = 0; } catch (e) {}
+        ui.sessionAudioPlayer.removeAttribute('src');
+        ui.sessionAudioPlayer.load();
+    }
+    if (state.lastRecordingUrl) {
+        URL.revokeObjectURL(state.lastRecordingUrl);
+        state.lastRecordingUrl = null;
+    }
+    if (ui.sessionRecordingContainer) {
+        ui.sessionRecordingContainer.classList.add('hidden');
     }
     if (state.micEnabled && audio.micStream && typeof MediaRecorder !== 'undefined') {
         try {
-            state.mediaRecorder = new MediaRecorder(audio.micStream);
+            const selectedMimeType = getSupportedRecordingMimeType();
+            if (selectedMimeType) {
+                try {
+                    state.mediaRecorder = new MediaRecorder(audio.micStream, { mimeType: selectedMimeType });
+                } catch (err) {
+                    state.mediaRecorder = new MediaRecorder(audio.micStream);
+                }
+            } else {
+                state.mediaRecorder = new MediaRecorder(audio.micStream);
+            }
             state.mediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
             };
             state.mediaRecorder.onstop = () => {
                 if (state.recordedChunks.length > 0 && ui.sessionAudioPlayer) {
-                    const blob = new Blob(state.recordedChunks, { type: 'audio/webm' });
-                    const url = URL.createObjectURL(blob);
-                    ui.sessionAudioPlayer.src = url;
-                    ui.sessionRecordingContainer.classList.remove('hidden');
+                    const chunkWithType = state.recordedChunks.find(c => c && c.type);
+                    const rawMimeType = (chunkWithType && chunkWithType.type)
+                        || (state.mediaRecorder && state.mediaRecorder.mimeType)
+                        || selectedMimeType
+                        || 'audio/mp4';
+                    const finalMimeType = rawMimeType.split(';')[0] || 'audio/mp4';
+                    const blob = new Blob(state.recordedChunks, { type: finalMimeType });
+                    if (blob.size > 0) {
+                        if (state.lastRecordingUrl) URL.revokeObjectURL(state.lastRecordingUrl);
+                        const url = URL.createObjectURL(blob);
+                        state.lastRecordingUrl = url;
+                        ui.sessionAudioPlayer.src = url;
+                        ui.sessionAudioPlayer.load();
+                        ui.sessionRecordingContainer.classList.remove('hidden');
+                    }
                 }
             };
             state.mediaRecorder.start();
         } catch (e) {
             console.warn("MediaRecorder no disponible:", e);
         }
-    } else if (ui.sessionRecordingContainer) {
-        ui.sessionRecordingContainer.classList.add('hidden');
     }
 }
 
