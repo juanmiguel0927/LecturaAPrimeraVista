@@ -818,6 +818,7 @@ async function calibrateMicNoiseFloor() {
 
 function stopMicStream() {
     stopMicIdleMonitor();
+    cleanupRecordingChain();
     if (audio.micStream) {
         audio.micStream.getTracks().forEach(t => t.stop());
         audio.micStream = null;
@@ -1039,6 +1040,79 @@ function getSupportedRecordingMimeType() {
     return '';
 }
 
+function cleanupRecordingChain() {
+    const nodes = ['recHighpass', 'recPreGain', 'recCompressor', 'recMakeupGain', 'recLimiter', 'recDestination'];
+    if (audio.micSource && audio.recHighpass) {
+        try { audio.micSource.disconnect(audio.recHighpass); } catch (e) {}
+    }
+    nodes.forEach(key => {
+        if (audio[key]) {
+            try { audio[key].disconnect(); } catch (e) {}
+            audio[key] = null;
+        }
+    });
+}
+
+function getBoostedRecordingStream() {
+    const micCtx = audio.micContext;
+    if (!micCtx || !audio.micSource || typeof micCtx.createMediaStreamDestination !== 'function') {
+        return audio.micStream;
+    }
+    try {
+        if (micCtx.state === 'suspended' || micCtx.state === 'interrupted') {
+            micCtx.resume().catch(() => {});
+        }
+        cleanupRecordingChain();
+
+        const isApple = isAppleMobileDevice();
+
+        // Filtro pasa-altos suave para limpiar retumbes sin afectar el cuerpo del instrumento/voz
+        audio.recHighpass = micCtx.createBiquadFilter();
+        audio.recHighpass.type = 'highpass';
+        audio.recHighpass.frequency.value = 55;
+        audio.recHighpass.Q.value = 0.707;
+
+        // Preamplificador de entrada (en iPad/iPhone la señal cruda del micrófono entra mucho más baja)
+        audio.recPreGain = micCtx.createGain();
+        audio.recPreGain.gain.value = isApple ? 4.5 : 2.8;
+
+        // Compresor para levantar pasajes suaves y nivelar el volumen general
+        audio.recCompressor = micCtx.createDynamicsCompressor();
+        audio.recCompressor.threshold.value = -26;
+        audio.recCompressor.knee.value = 18;
+        audio.recCompressor.ratio.value = 6;
+        audio.recCompressor.attack.value = 0.005;
+        audio.recCompressor.release.value = 0.15;
+
+        // Ganancia de salida (makeup gain)
+        audio.recMakeupGain = micCtx.createGain();
+        audio.recMakeupGain.gain.value = isApple ? 2.4 : 1.8;
+
+        // Limitador de seguridad para evitar distorsión/clipping en notas fuertes
+        audio.recLimiter = micCtx.createDynamicsCompressor();
+        audio.recLimiter.threshold.value = -1.5;
+        audio.recLimiter.knee.value = 0;
+        audio.recLimiter.ratio.value = 20;
+        audio.recLimiter.attack.value = 0.001;
+        audio.recLimiter.release.value = 0.05;
+
+        audio.recDestination = micCtx.createMediaStreamDestination();
+
+        audio.micSource.connect(audio.recHighpass);
+        audio.recHighpass.connect(audio.recPreGain);
+        audio.recPreGain.connect(audio.recCompressor);
+        audio.recCompressor.connect(audio.recMakeupGain);
+        audio.recMakeupGain.connect(audio.recLimiter);
+        audio.recLimiter.connect(audio.recDestination);
+
+        return audio.recDestination.stream;
+    } catch (err) {
+        console.warn("No se pudo crear cadena de amplificación para grabación, usando stream directo:", err);
+        cleanupRecordingChain();
+        return audio.micStream;
+    }
+}
+
 function startSessionRecording() {
     state.recordedChunks = [];
     if (ui.sessionAudioPlayer) {
@@ -1056,20 +1130,22 @@ function startSessionRecording() {
     }
     if (state.micEnabled && audio.micStream && typeof MediaRecorder !== 'undefined') {
         try {
+            const recordStream = getBoostedRecordingStream();
             const selectedMimeType = getSupportedRecordingMimeType();
             if (selectedMimeType) {
                 try {
-                    state.mediaRecorder = new MediaRecorder(audio.micStream, { mimeType: selectedMimeType });
+                    state.mediaRecorder = new MediaRecorder(recordStream, { mimeType: selectedMimeType });
                 } catch (err) {
-                    state.mediaRecorder = new MediaRecorder(audio.micStream);
+                    state.mediaRecorder = new MediaRecorder(recordStream);
                 }
             } else {
-                state.mediaRecorder = new MediaRecorder(audio.micStream);
+                state.mediaRecorder = new MediaRecorder(recordStream);
             }
             state.mediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
             };
             state.mediaRecorder.onstop = () => {
+                cleanupRecordingChain();
                 if (state.recordedChunks.length > 0 && ui.sessionAudioPlayer) {
                     const chunkWithType = state.recordedChunks.find(c => c && c.type);
                     const rawMimeType = (chunkWithType && chunkWithType.type)
@@ -1082,6 +1158,7 @@ function startSessionRecording() {
                         if (state.lastRecordingUrl) URL.revokeObjectURL(state.lastRecordingUrl);
                         const url = URL.createObjectURL(blob);
                         state.lastRecordingUrl = url;
+                        ui.sessionAudioPlayer.volume = 1.0;
                         ui.sessionAudioPlayer.src = url;
                         ui.sessionAudioPlayer.load();
                         ui.sessionRecordingContainer.classList.remove('hidden');
@@ -1090,6 +1167,7 @@ function startSessionRecording() {
             };
             state.mediaRecorder.start();
         } catch (e) {
+            cleanupRecordingChain();
             console.warn("MediaRecorder no disponible:", e);
         }
     }
