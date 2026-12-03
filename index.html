@@ -276,8 +276,9 @@
                 <select id="instrument-select" class="p-2 w-full rounded-lg bg-zinc-700 text-white border border-zinc-600 focus:outline-none focus:ring-2 focus:ring-emerald-500">
                     <option value="guitar" selected>🎸 Guitarra (E-A-D-G-B-E)</option>
                     <option value="requinto">🎸 Requinto Puntero (A-D-G-C-E-A)</option>
+                    <option value="piano">🎹 Piano</option>
                 </select>
-                <span class="tooltiptext">En Requinto lees como guitarra, pero sonido y mic se ajustan +5 st (Atajo: Q)</span>
+                <span class="tooltiptext">Guitarra (-8ª), Requinto (+5 st) o Piano en altura real sin transposición (Atajo: Q)</span>
             </div>
 
             <div class="control-item tooltip">
@@ -292,9 +293,19 @@
             <div class="control-item tooltip">
                 <label for="clef-select" class="text-zinc-300 whitespace-nowrap">Clave:</label>
                 <select id="clef-select" class="p-2 w-full rounded-lg bg-zinc-700 text-white border border-zinc-600 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <option value="G" selected>Sol</option><option value="F">Fa</option><option value="C">Do</option>
+                    <option value="G" selected>Sol</option><option value="F">Fa</option><option value="C">Do</option><option value="GF" id="opt-clef-grand" class="hidden">Sol + Fa (2 Manos)</option>
                 </select>
                  <span class="tooltiptext">Atajo: C</span>
+            </div>
+            <div id="piano-hands-container" class="control-item tooltip hidden">
+                <label for="piano-hands-select" class="text-emerald-400 font-bold whitespace-nowrap">🎹 Manos (Piano):</label>
+                <select id="piano-hands-select" class="p-2 w-full rounded-lg bg-zinc-700 text-white border border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="alternate" selected>2 Manos Alternadas (Sol + Fa)</option>
+                    <option value="simultaneous">2 Manos Simultáneas (MI + MD)</option>
+                    <option value="rh">Solo Mano Derecha (Sol)</option>
+                    <option value="lh">Solo Mano Izquierda (Fa)</option>
+                </select>
+                <span class="tooltiptext">Elige si practicas manos alternadas, ambas manos a la vez o una sola mano en el Gran Pentagrama</span>
             </div>
             
              <div id="key-signature-container" class="control-item">
@@ -363,6 +374,13 @@
                     <option value="medium" id="opt-medium">Medio</option>
                     <option value="advanced" id="opt-advanced">Avanzado</option>
                 </select>
+            </div>
+            <div id="note-group-container" class="control-item tooltip">
+                <label for="custom-notes-btn" class="text-zinc-300 whitespace-nowrap">Notas a Trabajar:</label>
+                <button type="button" id="custom-notes-btn" class="p-2 w-full rounded-lg bg-zinc-700 hover:bg-zinc-600 text-white border border-zinc-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium truncate transition-colors">
+                    Todas (Rango del Nivel)
+                </button>
+                <span class="tooltiptext">Elige exactamente qué notas quieres practicar en este ejercicio</span>
             </div>
             <div id="fret-position-container" class="control-item tooltip">
                 <label for="fret-position-select" class="text-zinc-300 whitespace-nowrap">Posición Mástil:</label>
@@ -436,6 +454,11 @@
                         <label for="enable-midi" class="text-zinc-300 whitespace-nowrap font-bold text-purple-400">MIDI:</label>
                         <input type="checkbox" id="enable-midi" class="w-5 h-5 rounded bg-zinc-700 text-purple-500 border-zinc-600 focus:ring-purple-500 focus:ring-2 cursor-pointer"/>
                         <span class="tooltiptext">Conectar MIDI (Atajo: J)</span>
+                    </div>
+                    <div class="hidden flex items-center gap-1.5 tooltip" id="midi-sound-container">
+                        <label for="enable-midi-sound" class="text-purple-300 whitespace-nowrap text-xs font-semibold cursor-pointer">🔊 Audio MIDI:</label>
+                        <input type="checkbox" id="enable-midi-sound" class="w-4 h-4 rounded bg-zinc-700 text-purple-500 border-zinc-600 focus:ring-purple-500 focus:ring-2 cursor-pointer" checked/>
+                        <span class="tooltiptext">Suena en la app al tocar un controlador MIDI sin audio propio</span>
                     </div>
                 </div>
                  <div id="enharmonic-control-container" class="w-full flex items-center justify-between tooltip hidden mt-2">
@@ -896,9 +919,29 @@
         </div>
     </div>
     
+    <div id="custom-notes-modal" class="modal-overlay hidden">
+        <div class="modal-content text-left bg-zinc-800 border-2 border-emerald-500" style="width: 560px;">
+            <span class="modal-close text-emerald-400" id="close-custom-notes-modal">×</span>
+            <h2 class="text-2xl font-bold text-emerald-400 mb-1">🎵 Seleccionar Notas a Trabajar</h2>
+            <p class="mb-3 text-sm text-zinc-400">Marca las notas que quieres practicar (mínimo 2 notas). Si seleccionas todas o limpias la selección, se usará todo el rango del nivel.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="flex gap-2">
+                    <button type="button" id="custom-notes-select-all" class="bg-zinc-700 hover:bg-zinc-600 text-zinc-200 text-xs font-semibold py-1.5 px-3 rounded-lg border border-zinc-600">Seleccionar Todas</button>
+                    <button type="button" id="custom-notes-clear" class="bg-zinc-700 hover:bg-zinc-600 text-zinc-200 text-xs font-semibold py-1.5 px-3 rounded-lg border border-zinc-600">Limpiar</button>
+                </div>
+                <span id="custom-notes-count" class="text-xs font-bold text-emerald-400">Todas las notas</span>
+            </div>
+            <div id="custom-notes-grid" class="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-64 overflow-y-auto p-1"></div>
+            <div class="flex justify-end items-center mt-6 gap-3">
+                <button type="button" id="cancel-custom-notes" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-full shadow-lg">Cancelar</button>
+                <button type="button" id="save-custom-notes" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-5 rounded-full shadow-lg">Aplicar</button>
+            </div>
+        </div>
+    </div>
+
     <div id="tutorial-highlight-overlay" class="tutorial-highlight-overlay hidden"></div>
     
-    <script src="script.js?v=20261124" defer></script>
+    <script src="script.js?v=20261203" defer></script>
 </body>
 </html>
 
