@@ -101,6 +101,11 @@ function initializeElements() {
         dailyChallengeBtn: get('daily-challenge-btn'), currentXp: get('current-xp'), nextLevelXp: get('next-level-xp'), xpProgressBar: get('xp-progress-bar'),
         survivalModeBtn: get('survival-mode-btn'), survivalHeartsContainer: get('survival-hearts'), heatmapButton: get('heatmap-button'), heatmapModal: get('heatmap-modal'), closeHeatmapModal: get('close-heatmap-modal'), heatmapGrid: get('heatmap-grid'),
         fretPositionSelect: get('fret-position-select'), fretPositionContainer: get('fret-position-container'),
+        noteGroupContainer: get('note-group-container'), customNotesBtn: get('custom-notes-btn'),
+        customNotesModal: get('custom-notes-modal'), closeCustomNotesModal: get('close-custom-notes-modal'),
+        customNotesGrid: get('custom-notes-grid'), customNotesSelectAllBtn: get('custom-notes-select-all'),
+        customNotesClearBtn: get('custom-notes-clear'), customNotesCount: get('custom-notes-count'),
+        cancelCustomNotesBtn: get('cancel-custom-notes'), saveCustomNotesBtn: get('save-custom-notes'),
         rhythmOptionsContainer: get('rhythm-options-container'), rhythmSelect: get('rhythm-select'),
         chromaticOptionsContainer: get('chromatic-options-container'), chromaticSelect: get('chromatic-select'),
         chromaticAccidentalContainer: get('chromatic-accidental-container'), chromaticAccidentalSelect: get('chromatic-accidental-select'),
@@ -109,6 +114,7 @@ function initializeElements() {
         kpiAvgAccuracy: get('kpi-avg-accuracy'), kpiCareerProgress: get('kpi-career-progress'),
         harmonyProgressionContainer: get('harmony-progression-container'), harmonyProgressionSelect: get('harmony-progression-select'),
         synthTypeSelect: get('synth-type-select'), enableMidiToggle: get('enable-midi'),
+        enableMidiSoundToggle: get('enable-midi-sound'), midiSoundContainer: get('midi-sound-container'),
         speedTrainerToggle: get('speed-trainer-toggle'), waitModeToggle: get('wait-mode-toggle'),
         micSettingsPanel: get('mic-settings-panel'), micSettingsBody: get('mic-settings-body'),
         micPanelToggleBtn: get('mic-panel-toggle-btn'), micDeviceSelect: get('mic-device-select'),
@@ -120,6 +126,7 @@ function initializeElements() {
         micBassModeBadge: get('mic-bass-mode-badge'), micRequintoBadge: get('mic-requinto-badge'),
         micEchoCancelToggle: get('mic-echo-cancel-toggle'), waitHearNoteBtn: get('wait-hear-note-btn'),
         instrumentSelect: get('instrument-select'), notationSystemSelect: get('notation-system-select'),
+        pianoHandsContainer: get('piano-hands-container'), pianoHandsSelect: get('piano-hands-select'),
         tunerTuningHint: get('tuner-tuning-hint'),
         configPanelBody: get('config-panel-body'), toggleConfigPanelBtn: get('toggle-config-panel-btn'),
         configSummaryPill: get('config-summary-pill'),
@@ -147,14 +154,14 @@ function initializeAppState() {
         silenceFramesCount: 0, lastEvaluatedPitchClass: null,
         score: { total: 0, hits: new Set(), status: {}, reason: {}, expectedNotes: {} },
         isDailyChallenge: false, isSurvivalMode: false, survivalHearts: 3,
-        fretPosition: 'all', rhythmMode: 'quarters', chromaticMode: 'none', chromaticAccidentalType: 'both', tapTimes: [],
+        fretPosition: 'all', customSelectedNotes: new Set(), rhythmMode: 'quarters', chromaticMode: 'none', chromaticAccidentalType: 'both', tapTimes: [],
         harmonyProgression: 'random', synthType: 'guitar',
-        midiEnabled: false, activeMidiNotes: new Set(),
+        midiEnabled: false, midiSoundEnabled: true, isMidiPreview: false, midiAccess: null, midiSustainDown: false, midiSustainedNotes: new Set(), midiVoices: new Map(), activeMidiNotes: new Set(),
         speedTrainer: false, waitMode: false, waitModeFrozen: false, isWeaknessMode: false,
         consecutivePerfectMeasures: 0, mediaRecorder: null, recordedChunks: [],
         activeCampaignStage: null, currentRenderKey: null, pitchHistory: [],
         micDeviceId: '', micSensitivity: 1.2, micToleranceCents: 40, micLatencyMs: 0, micEchoCancel: false,
-        instrumentType: 'guitar', instrumentTranspose: 0, notationSystem: 'american',
+        instrumentType: 'guitar', instrumentTranspose: 0, pianoHandsMode: 'alternate', notationSystem: 'american',
         isCalibratingMic: false, micMonitorRafId: null, micPanelCollapsed: false, configPanelCollapsed: false,
         waitStepMeasure: 0, waitStepIndex: 0, waitStepHitMs: 0, waitStepCooldownUntil: 0,
         waitStepMuteUntil: 0, waitStepNeedsFreshAttack: false,
@@ -675,6 +682,7 @@ function updateMicLevelMeter(rms, detectedPitch = -1) {
 }
 
 function getInstrumentSoundingOffset() {
+    if (state.instrumentType === 'piano') return 0; // Piano / Altura Real: no transpositor (suena exactamente como está escrito)
     const isTreble = !ui.clefSelect || ui.clefSelect.value === 'G';
     // En clave de Sol, la guitarra y el requinto se escriben 1 octava arriba de su sonido real (-12 st).
     // El requinto puntero suena una 4ª justa arriba de la guitarra (-12 + 5 = -7 st respecto a lo escrito).
@@ -683,14 +691,19 @@ function getInstrumentSoundingOffset() {
 
 function updateInstrumentSettings() {
     const isRequinto = state.instrumentType === 'requinto';
+    const isPiano = state.instrumentType === 'piano';
     const isLatin = state.notationSystem === 'latin';
-    state.instrumentTranspose = isRequinto ? 5 : 0; // Requinto puntero: 4ª justa arriba (+5 semitonos)
+    state.instrumentTranspose = isRequinto ? 5 : 0; // Requinto puntero: 4ª justa arriba (+5 semitonos); Guitarra y Piano: 0
     document.body.classList.toggle('latin-notation', isLatin);
     if (ui.micRequintoBadge) {
         ui.micRequintoBadge.classList.toggle('hidden', !isRequinto);
     }
     if (ui.tunerTuningHint) {
-        if (isRequinto) {
+        if (isPiano) {
+            ui.tunerTuningHint.textContent = isLatin
+                ? 'Piano / Altura Real (No transpositor): Do4 = 261.6 Hz · La4 = 440 Hz'
+                : 'Piano / Concert Pitch (Non-transposing): C4 = 261.6 Hz · A4 = 440 Hz';
+        } else if (isRequinto) {
             ui.tunerTuningHint.textContent = isLatin
                 ? 'Requinto Puntero (6ª→1ª): La2 - Re3 - Sol3 - Do4 - Mi4 - La4'
                 : 'Requinto Puntero (6ª→1ª): A2 - D3 - G3 - C4 - E4 - A4';
@@ -700,16 +713,35 @@ function updateInstrumentSettings() {
                 : 'Guitarra (6ª→1ª): E2 - A2 - D3 - G3 - B3 - E4';
         }
     }
+    const optClefGrand = document.getElementById('opt-clef-grand');
+    const allowGrandClef = isPiano && state.exerciseType === 'melodia';
+    if (ui.pianoHandsContainer) {
+        ui.pianoHandsContainer.classList.toggle('hidden', !allowGrandClef);
+    }
+    if (optClefGrand) {
+        optClefGrand.classList.toggle('hidden', !allowGrandClef);
+        optClefGrand.hidden = !allowGrandClef;
+        if (!allowGrandClef && ui.clefSelect && ui.clefSelect.value === 'GF') {
+            ui.clefSelect.value = 'G';
+        }
+    }
+    if (allowGrandClef && ui.clefSelect) {
+        if (state.pianoHandsMode === 'rh') ui.clefSelect.value = 'G';
+        else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
+        else ui.clefSelect.value = 'GF';
+    }
     updateConfigSummaryPill();
+    updateCustomNotesButtonLabel();
     if (state.showFretboard) {
         drawFretboardWithCurrentSettings();
+        if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
     }
     renderStave(state.exerciseStarted ? state.currentDisplayedContent : state.manualNotesToDisplay);
 }
 
 function updateConfigSummaryPill() {
     if (!ui.configSummaryPill) return;
-    const inst = state.instrumentType === 'requinto' ? '🎸 Requinto' : '🎸 Guitarra';
+    const inst = state.instrumentType === 'piano' ? '🎹 Piano' : (state.instrumentType === 'requinto' ? '🎸 Requinto' : '🎸 Guitarra');
     const mode = state.exerciseType === 'melodia' ? 'Melodía' : `Armonía (${state.notesPerChord}v)`;
     const bpm = ui.tempoInput ? (ui.tempoInput.value || 60) : 60;
     const waitTxt = state.waitMode ? ' • ⏸️ Espera' : ` • ${bpm} BPM`;
@@ -722,6 +754,23 @@ function setConfigPanelCollapsed(collapsed) {
     if (ui.configSummaryPill) ui.configSummaryPill.classList.toggle('hidden', !state.configPanelCollapsed);
     if (ui.toggleConfigPanelBtn) {
         ui.toggleConfigPanelBtn.textContent = state.configPanelCollapsed ? '▸ Mostrar Opciones' : '▾ Ocultar Opciones';
+    }
+    const optClefGrand = document.getElementById('opt-clef-grand');
+    const allowGrandClef = isPiano && state.exerciseType === 'melodia';
+    if (ui.pianoHandsContainer) {
+        ui.pianoHandsContainer.classList.toggle('hidden', !allowGrandClef);
+    }
+    if (optClefGrand) {
+        optClefGrand.classList.toggle('hidden', !allowGrandClef);
+        optClefGrand.hidden = !allowGrandClef;
+        if (!allowGrandClef && ui.clefSelect && ui.clefSelect.value === 'GF') {
+            ui.clefSelect.value = 'G';
+        }
+    }
+    if (allowGrandClef && ui.clefSelect) {
+        if (state.pianoHandsMode === 'rh') ui.clefSelect.value = 'G';
+        else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
+        else ui.clefSelect.value = 'GF';
     }
     updateConfigSummaryPill();
 }
@@ -970,27 +1019,204 @@ async function toggleMicrophone(enable) {
     }
 }
 
+function stopMidiSynthNote(midiNote) {
+    if (!state.midiVoices || !state.midiVoices.has(midiNote)) return;
+    const voice = state.midiVoices.get(midiNote);
+    state.midiVoices.delete(midiNote);
+    if (!audio.context) return;
+    const now = audio.context.currentTime;
+    try {
+        voice.env.gain.cancelScheduledValues(now);
+        const currentGain = Math.max(0.0001, voice.env.gain.value);
+        voice.env.gain.setValueAtTime(currentGain, now);
+        const releaseSec = state.synthType === 'guitar' ? 0.14 : 0.18;
+        voice.env.gain.exponentialRampToValueAtTime(0.0001, now + releaseSec);
+        voice.oscs.forEach(osc => {
+            try { osc.stop(now + releaseSec + 0.02); } catch (e) {}
+        });
+    } catch (e) {}
+}
+
+function stopAllMidiSynthNotes() {
+    if (state.midiVoices) {
+        Array.from(state.midiVoices.keys()).forEach(n => stopMidiSynthNote(n));
+    }
+    if (state.midiSustainedNotes) state.midiSustainedNotes.clear();
+    state.midiSustainDown = false;
+}
+
+function startMidiSynthNote(midiNote, velocity = 100) {
+    if (!state.midiSoundEnabled || !audio.context || !audio.noteGain) return;
+    if (audio.context.state !== 'running') {
+        audio.context.resume().catch(() => {});
+    }
+    // Si la misma nota ya estaba sonando, hacer fade-out limpio antes de dispararla de nuevo
+    if (state.midiVoices && state.midiVoices.has(midiNote)) {
+        stopMidiSynthNote(midiNote);
+    }
+
+    const now = audio.context.currentTime;
+    const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+    const velNorm = Math.max(1, Math.min(127, velocity)) / 127;
+    const velGain = 0.25 + 0.75 * Math.pow(velNorm, 0.85);
+    const baseVol = Math.max(0.22, state.noteVolume || 0.3);
+    const peakVol = Math.min(0.85, baseVol * velGain * 0.9);
+
+    audio.noteGain.gain.setValueAtTime(1, now);
+
+    const oscs = [];
+    const env = audio.context.createGain();
+    const filter = audio.context.createBiquadFilter();
+    filter.type = 'lowpass';
+
+    if (state.synthType === 'guitar') {
+        // Timbre de cuerda pulsada (guitarra) con caída natural al mantener la tecla
+        const osc1 = audio.context.createOscillator();
+        const osc2 = audio.context.createOscillator();
+        osc1.type = 'sawtooth';
+        osc2.type = 'triangle';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(freq, now);
+        osc2.detune.setValueAtTime(3, now);
+
+        filter.frequency.setValueAtTime(Math.min(12000, freq * (4.5 + velNorm * 3.5)), now);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(250, freq * 2.2), now + 0.14);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(180, freq * 1.4), now + 2.2);
+        filter.Q.setValueAtTime(1.6, now);
+
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(peakVol, now + 0.006);
+        env.gain.exponentialRampToValueAtTime(Math.max(0.0001, peakVol * 0.55), now + 0.12);
+        env.gain.exponentialRampToValueAtTime(Math.max(0.0001, peakVol * 0.12), now + 2.6);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        oscs.push(osc1, osc2);
+    } else {
+        // Timbre tipo piano eléctrico / sintetizador cálido (ideal para controladores de teclado)
+        const osc1 = audio.context.createOscillator();
+        const osc2 = audio.context.createOscillator();
+        const harmonicGain = audio.context.createGain();
+        osc1.type = 'triangle';
+        osc2.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(freq * 2, now);
+        harmonicGain.gain.setValueAtTime(0.28 * velNorm, now);
+
+        filter.frequency.setValueAtTime(Math.min(14000, freq * (5 + velNorm * 4)), now);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 2.4), now + 0.25);
+        filter.Q.setValueAtTime(0.8, now);
+
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(peakVol, now + 0.008);
+        env.gain.exponentialRampToValueAtTime(Math.max(0.0001, peakVol * 0.62), now + 0.22);
+        env.gain.exponentialRampToValueAtTime(Math.max(0.0001, peakVol * 0.18), now + 3.2);
+
+        osc1.connect(filter);
+        osc2.connect(harmonicGain);
+        harmonicGain.connect(filter);
+        oscs.push(osc1, osc2);
+    }
+
+    filter.connect(env);
+    env.connect(audio.noteGain);
+    oscs.forEach(osc => osc.start(now));
+
+    state.midiVoices.set(midiNote, { oscs, env, filter });
+}
+
+function midiToNoteString(midiVal) {
+    const octave = Math.floor(midiVal / 12) - 1;
+    const pc = ((midiVal % 12) + 12) % 12;
+    const useFlats = state.enharmonicPreference === 'flats'
+        || (state.enharmonicPreference === 'auto' && notesData.keySignatures[state.keySignature]?.type === 'flat');
+    const sharpNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const flatNames  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+    return `${(useFlats ? flatNames : sharpNames)[pc]}/${octave}`;
+}
+
+function getFretboardNoteKeyForMidi(midiVal) {
+    // El mástil está indexado en notación escrita de guitarra (E/3=52 hasta G/6=91 en trastes 0..15).
+    // Guitarra suena 1 octava abajo (-12 st respecto a lo escrito) -> escrito = midiVal + 12.
+    // Requinto puntero suena +5 st arriba de guitarra (-7 st respecto a lo escrito) -> escrito = midiVal + 12 - 5.
+    const transposeSt = state.instrumentTranspose || 0;
+    const writtenGuitarMidi = midiVal + 12 - transposeSt;
+    if (writtenGuitarMidi < 52 || writtenGuitarMidi > 91) return null;
+    const key = midiToNoteString(writtenGuitarMidi);
+    if (notesData.guitarFretboard[key]) return key;
+    return Object.keys(notesData.guitarFretboard).find(k => notesData.chromaticMap[k] === writtenGuitarMidi) || null;
+}
+
+function updateMidiLivePreview() {
+    if (state.exerciseStarted) return;
+    const soundingSet = new Set([...state.activeMidiNotes, ...state.midiSustainedNotes]);
+    const sortedMidis = Array.from(soundingSet).sort((a, b) => a - b);
+
+    if (sortedMidis.length > 0) {
+        state.isMidiPreview = true;
+        const staffNotes = sortedMidis.map(m => midiToNoteString(m));
+        state.manualNotesToDisplay = staffNotes.length === 1 ? [staffNotes[0]] : [staffNotes];
+        renderStave(state.manualNotesToDisplay);
+    }
+
+    if (state.showFretboard) {
+        const fretNotes = sortedMidis
+            .map(m => getFretboardNoteKeyForMidi(m))
+            .filter(Boolean);
+        updateFretboard(fretNotes, null, true);
+    }
+}
+
 async function toggleMidi(enable) {
     if (enable) {
         if (!navigator.requestMIDIAccess) {
             ui.enableMidiToggle.checked = false;
             state.midiEnabled = false;
+            if (ui.midiSoundContainer) ui.midiSoundContainer.classList.add('hidden');
             showTemporaryMessage("Tu navegador no soporta Web MIDI API.", true);
             return;
         }
         try {
             await initAudioEngine();
             const midiAccess = await navigator.requestMIDIAccess();
+            state.midiAccess = midiAccess;
             state.midiEnabled = true;
             state.activeMidiNotes.clear();
+            stopAllMidiSynthNotes();
+            if (ui.midiSoundContainer) ui.midiSoundContainer.classList.remove('hidden');
+            if (ui.enableMidiSoundToggle) {
+                state.midiSoundEnabled = ui.enableMidiSoundToggle.checked;
+            }
             const onMidiMessage = (event) => {
-                const [command, note, velocity] = event.data;
+                if (!event.data || event.data.length < 2) return;
+                const [command, note, velocity = 0] = event.data;
                 const cmd = command & 0xf0;
                 if (cmd === 0x90 && velocity > 0) {
                     state.activeMidiNotes.add(note);
+                    state.midiSustainedNotes.delete(note);
                     if (ui.micDetectedNote) ui.micDetectedNote.textContent = getEnharmonicName(note);
+                    startMidiSynthNote(note, velocity);
+                    updateMidiLivePreview();
                 } else if (cmd === 0x80 || (cmd === 0x90 && velocity === 0)) {
                     state.activeMidiNotes.delete(note);
+                    if (state.midiSustainDown) {
+                        state.midiSustainedNotes.add(note);
+                    } else {
+                        stopMidiSynthNote(note);
+                    }
+                    updateMidiLivePreview();
+                } else if (cmd === 0xb0 && note === 64) {
+                    // Pedal de sustain (CC 64)
+                    if (velocity >= 64) {
+                        state.midiSustainDown = true;
+                    } else {
+                        state.midiSustainDown = false;
+                        state.midiSustainedNotes.forEach(n => {
+                            if (!state.activeMidiNotes.has(n)) stopMidiSynthNote(n);
+                        });
+                        state.midiSustainedNotes.clear();
+                        updateMidiLivePreview();
+                    }
                 }
             };
             for (let input of midiAccess.inputs.values()) {
@@ -1001,15 +1227,26 @@ async function toggleMidi(enable) {
                     e.port.onmidimessage = onMidiMessage;
                 }
             };
-            showTemporaryMessage("MIDI conectado. ¡Listo para tocar!", false);
+            showTemporaryMessage("MIDI conectado con audio integrado. ¡Listo para tocar!", false);
         } catch (err) {
             ui.enableMidiToggle.checked = false;
             state.midiEnabled = false;
+            if (ui.midiSoundContainer) ui.midiSoundContainer.classList.add('hidden');
             showTemporaryMessage("No se pudo acceder a dispositivos MIDI.", true);
         }
     } else {
         state.midiEnabled = false;
+        state.isMidiPreview = false;
         state.activeMidiNotes.clear();
+        stopAllMidiSynthNotes();
+        if (state.showFretboard && !state.exerciseStarted) updateFretboard([]);
+        if (state.midiAccess) {
+            for (let input of state.midiAccess.inputs.values()) {
+                input.onmidimessage = null;
+            }
+            state.midiAccess.onstatechange = null;
+        }
+        if (ui.midiSoundContainer) ui.midiSoundContainer.classList.add('hidden');
         if (ui.micDetectedNote) ui.micDetectedNote.textContent = '';
     }
 }
@@ -1698,7 +1935,30 @@ function getNoteRangeForDifficulty() {
     const difficulty = ui.difficultySelect.value;
     let minNote = 'E/4', maxNote = 'F/5';
 
-    if (clef === 'G') {
+    if (state.instrumentType === 'piano') {
+        if (state.pianoHandsMode === 'simultaneous' && state.exerciseType === 'melodia') {
+            // Mano derecha en simultáneo siempre >= Do4 (Clave de Sol); mano izquierda se genera aparte en Clave de Fa (< Do4)
+            if (difficulty === 'basico') { minNote = 'C/4'; maxNote = 'G/4'; }
+            else if (difficulty === 'medium') { minNote = 'C/4'; maxNote = 'G/5'; }
+            else { minNote = 'C/4'; maxNote = 'C/6'; }
+        } else if (clef === 'GF') {
+            if (difficulty === 'basico') { minNote = 'F/3'; maxNote = 'G/4'; }
+            else if (difficulty === 'medium') { minNote = 'C/3'; maxNote = 'C/5'; }
+            else { minNote = 'G/2'; maxNote = 'G/5'; }
+        } else if (clef === 'G') {
+            if (difficulty === 'basico') { minNote = 'C/4'; maxNote = 'E/5'; }
+            else if (difficulty === 'medium') { minNote = 'C/4'; maxNote = 'A/5'; }
+            else { minNote = 'C/4'; maxNote = 'C/6'; }
+        } else if (clef === 'F') {
+            if (difficulty === 'basico') { minNote = 'C/3'; maxNote = 'B/3'; }
+            else if (difficulty === 'medium') { minNote = 'G/2'; maxNote = 'B/3'; }
+            else { minNote = 'C/2'; maxNote = 'B/3'; }
+        } else if (clef === 'C') {
+            if (difficulty === 'basico') { minNote = 'F/3'; maxNote = 'G/4'; }
+            else if (difficulty === 'medium') { minNote = 'C/3'; maxNote = 'C/5'; }
+            else { minNote = 'G/2'; maxNote = 'E/5'; }
+        }
+    } else if (clef === 'G') {
         if (difficulty === 'basico') { minNote = 'E/4'; maxNote = 'F/5'; }
         else if (difficulty === 'medium') { minNote = 'E/3'; maxNote = 'A/5'; }
         else { minNote = 'E/3'; maxNote = 'E/6'; }
@@ -1747,27 +2007,169 @@ function alterNote(note, semitones) {
     return notesData.all.find(n => notesData.chromaticMap[n] === targetMidi) || null;
 }
 
+function getSelectableDiatonicNotes() {
+    const clef = ui.clefSelect ? ui.clefSelect.value : 'G';
+    const scaleNotes = notesData.keySignatures[state.keySignature]?.notes || notesData.keySignatures['C'].notes;
+    const scaleSet = new Set(scaleNotes);
+
+    const baseRange = getNoteRangeForDifficulty();
+    let pool = baseRange.filter(n => {
+        const base = n.split('/')[0];
+        return scaleSet.has(base) && !FORBIDDEN_ENHARMONICS.has(base) && !base.includes('##') && !base.includes('bb');
+    });
+
+    // En clave de Sol nivel Básico, incluir C/4 y D/4 para que quienes inician puedan seleccionar Do4-Re4-Mi4
+    if (clef === 'G' && ui.difficultySelect && ui.difficultySelect.value === 'basico' && (!state.fretPosition || state.fretPosition === 'all')) {
+        const extraLow = notesData.all.filter(n => {
+            const base = n.split('/')[0];
+            if (!scaleSet.has(base) || FORBIDDEN_ENHARMONICS.has(base) || base.includes('##') || base.includes('bb')) return false;
+            const m = notesData.chromaticMap[n];
+            return m >= notesData.chromaticMap['C/4'] && m < notesData.chromaticMap['E/4'];
+        });
+        pool = Array.from(new Set([...extraLow, ...pool]));
+    }
+
+    return pool.sort((a, b) => notesData.chromaticMap[a] - notesData.chromaticMap[b]);
+}
+
+function formatNoteForPicker(noteStr) {
+    const [base, oct] = noteStr.split('/');
+    const acc = base.slice(1).replace('#', '♯').replace('b', '♭');
+    if (state.notationSystem === 'latin') {
+        const latin = notesData.noteToLatin[base[0]] || base[0];
+        return `${latin}${acc}${oct}`;
+    }
+    return `${base[0]}${acc}${oct}`;
+}
+
+function updateCustomNotesButtonLabel() {
+    if (!ui.customNotesBtn) return;
+    const selectable = getSelectableDiatonicNotes();
+    const validSelected = selectable.filter(n => state.customSelectedNotes && state.customSelectedNotes.has(n));
+    if (validSelected.length >= 2 && validSelected.length < selectable.length) {
+        const label = validSelected.length <= 5
+            ? validSelected.map(formatNoteForPicker).join(', ')
+            : `${validSelected.length} notas elegidas`;
+        ui.customNotesBtn.textContent = label;
+        ui.customNotesBtn.classList.add('border-emerald-400', 'text-emerald-300');
+        ui.customNotesBtn.classList.remove('border-zinc-600', 'text-white');
+    } else {
+        ui.customNotesBtn.textContent = 'Todas (Rango del Nivel)';
+        ui.customNotesBtn.classList.remove('border-emerald-400', 'text-emerald-300');
+        ui.customNotesBtn.classList.add('border-zinc-600', 'text-white');
+    }
+}
+
+let tempCustomNotesSet = new Set();
+
+function renderCustomNotesGrid() {
+    if (!ui.customNotesGrid) return;
+    const selectable = getSelectableDiatonicNotes();
+    ui.customNotesGrid.innerHTML = '';
+    selectable.forEach(note => {
+        const isSelected = tempCustomNotesSet.has(note);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = formatNoteForPicker(note);
+        btn.className = isSelected
+            ? 'py-2 px-2 rounded-lg text-sm font-bold bg-emerald-600 text-white border-2 border-emerald-300 shadow transition-all cursor-pointer'
+            : 'py-2 px-2 rounded-lg text-sm font-semibold bg-zinc-700 text-zinc-300 border border-zinc-600 hover:bg-zinc-600 transition-all cursor-pointer';
+        btn.addEventListener('click', async () => {
+            if (tempCustomNotesSet.has(note)) tempCustomNotesSet.delete(note);
+            else {
+                tempCustomNotesSet.add(note);
+                try {
+                    await initAudioEngine();
+                    playNoteSound(note, audio.context.currentTime, 0.35);
+                } catch (e) {}
+            }
+            renderCustomNotesGrid();
+        });
+        ui.customNotesGrid.appendChild(btn);
+    });
+    if (ui.customNotesCount) {
+        if (tempCustomNotesSet.size === 0 || tempCustomNotesSet.size === selectable.length) {
+            ui.customNotesCount.textContent = `Todas (${selectable.length} notas)`;
+        } else {
+            ui.customNotesCount.textContent = `Seleccionadas: ${tempCustomNotesSet.size} de ${selectable.length}`;
+        }
+    }
+}
+
+function openCustomNotesModal() {
+    if (!ui.customNotesModal) return;
+    const selectable = getSelectableDiatonicNotes();
+    const validSelected = selectable.filter(n => state.customSelectedNotes && state.customSelectedNotes.has(n));
+    tempCustomNotesSet = new Set(validSelected);
+    renderCustomNotesGrid();
+    ui.customNotesModal.classList.remove('hidden');
+}
+
+function applyNoteGroupFilter(diatonicPool) {
+    const sortedPool = [...diatonicPool].sort((a, b) => notesData.chromaticMap[a] - notesData.chromaticMap[b]);
+    if (!state.customSelectedNotes || state.customSelectedNotes.size < 2) return sortedPool;
+
+    const selectable = getSelectableDiatonicNotes();
+    const filtered = selectable.filter(n => state.customSelectedNotes.has(n));
+    return filtered.length >= 2 ? filtered : sortedPool;
+}
+
 function generateMelodicNote(notePool, lastNote, previousNote) {
     if (!notePool || notePool.length === 0) return 'C/4';
     const lastIndex = lastNote ? notePool.indexOf(lastNote) : -1;
     if (lastIndex === -1) {
-        return notePool[Math.floor(randomFloat() * notePool.length)];
+        const nonRepeat = notePool.filter(n => n !== lastNote);
+        const pickFrom = nonRepeat.length > 0 ? nonRepeat : notePool;
+        return pickFrom[Math.floor(randomFloat() * pickFrom.length)];
+    }
+
+    // Regla de contrapunto: si el salto anterior fue >= 5ª (7 semitonos o 4 grados diatónicos),
+    // la siguiente nota DEBE resolver en movimiento contrario al salto (preferiblemente por grado conjunto)
+    let requiredContraryDir = 0;
+    if (previousNote && lastNote) {
+        const prevMidi = notesData.chromaticMap[previousNote];
+        const lastMidi = notesData.chromaticMap[lastNote];
+        const prevIndex = notePool.indexOf(previousNote);
+        if (prevMidi !== undefined && lastMidi !== undefined && lastMidi !== prevMidi) {
+            const semitoneLeap = Math.abs(lastMidi - prevMidi);
+            const diatonicLeap = prevIndex !== -1 ? Math.abs(lastIndex - prevIndex) : 0;
+            if (semitoneLeap >= 7 || diatonicLeap >= 4) {
+                requiredContraryDir = -Math.sign(lastMidi - prevMidi);
+            }
+        }
     }
 
     const maxLeap = ui.difficultySelect.value === 'basico' ? 2 : (ui.difficultySelect.value === 'medium' ? 4 : 6);
     const candidates = [];
-    for (let i = 0; i < notePool.length; i++) {
-        const dist = Math.abs(i - lastIndex);
-        if (dist <= maxLeap) {
-            const note = notePool[i];
-            if (note === lastNote && lastNote === previousNote && notePool.length > 1) continue;
-            const weight = dist === 1 ? 4 : (dist === 2 ? 3 : 1);
-            for (let w = 0; w < weight; w++) candidates.push(note);
+
+    if (requiredContraryDir !== 0) {
+        for (let i = 0; i < notePool.length; i++) {
+            const diff = i - lastIndex;
+            if (diff === 0 || Math.sign(diff) !== requiredContraryDir) continue;
+            const dist = Math.abs(diff);
+            if (dist <= 3) {
+                const weight = dist === 1 ? 8 : (dist === 2 ? 4 : 1);
+                for (let w = 0; w < weight; w++) candidates.push(notePool[i]);
+            }
         }
     }
 
     if (candidates.length === 0) {
-        return notePool[Math.floor(randomFloat() * notePool.length)];
+        for (let i = 0; i < notePool.length; i++) {
+            const dist = Math.abs(i - lastIndex);
+            // Evitar repeticiones seguidas siempre que haya más de 1 nota disponible
+            if (dist === 0 && notePool.length > 1) continue;
+            if (dist <= maxLeap) {
+                const weight = dist === 1 ? 5 : (dist === 2 ? 3 : 1);
+                for (let w = 0; w < weight; w++) candidates.push(notePool[i]);
+            }
+        }
+    }
+
+    if (candidates.length === 0) {
+        const nonRepeat = notePool.filter(n => n !== lastNote);
+        const pickFrom = nonRepeat.length > 0 ? nonRepeat : notePool;
+        return pickFrom[Math.floor(randomFloat() * pickFrom.length)];
     }
     return candidates[Math.floor(randomFloat() * candidates.length)];
 }
@@ -1903,9 +2305,14 @@ function generateExercise() {
 
     let lastModelCategory = null;
 
-    const buildChromaticUnit = (unitLen, diatonicPool, fullRange, prevNote, measureLock) => {
+    const buildChromaticUnit = (unitLen, diatonicPool, fullRange, prevNote, prevPrevNote, measureLock) => {
         const isChromaticNote = (n) => !scaleSet.has(n.split('/')[0]);
         const prevMidi = prevNote ? notesData.chromaticMap[prevNote] : null;
+        const prevPrevMidi = prevPrevNote ? notesData.chromaticMap[prevPrevNote] : null;
+        let requiredEntryDir = 0;
+        if (prevMidi !== null && prevPrevMidi !== null && Math.abs(prevMidi - prevPrevMidi) >= 7) {
+            requiredEntryDir = -Math.sign(prevMidi - prevPrevMidi);
+        }
 
         // Definición exacta de modelos relativos a la nota objetivo T (offset 0) o raíz R
         const templates3 = [
@@ -1964,13 +2371,23 @@ function generateExercise() {
         const evaluateCell = (notes, cat, tempLock) => {
             if (!notes || notes.length !== unitLen) return;
             if (!notes.some(isChromaticNote)) return;
+            // Evitar notas repetidas seguidas dentro de la célula o con la nota anterior
+            if (prevNote && notes[0] === prevNote) return;
+            for (let k = 1; k < notes.length; k++) {
+                if (notes[k] === notes[k - 1]) return;
+            }
 
             let score = randomFloat() * 1.5;
             if (cat === lastModelCategory) score += 4;
 
             if (prevMidi !== null) {
-                const entryDist = Math.abs(notesData.chromaticMap[notes[0]] - prevMidi);
-                if (entryDist === 0) score += 6;
+                const entryMidi = notesData.chromaticMap[notes[0]];
+                const entryDiff = entryMidi - prevMidi;
+                const entryDist = Math.abs(entryDiff);
+                if (requiredEntryDir !== 0 && Math.sign(entryDiff) !== requiredEntryDir) {
+                    score += 35; // Penalización fuerte si no resuelve en movimiento contrario tras salto >= 5ª
+                }
+                if (entryDist === 0) score += 20;
                 else if (entryDist <= 2) score += 0;
                 else if (entryDist <= 4) score += 1.5;
                 else score += entryDist * 2.5;
@@ -2061,25 +2478,108 @@ function generateExercise() {
         return picked.notes;
     };
 
-    const buildStepwiseDiatonicUnit = (unitLen, diatonicPool, prevNote) => {
-        const res = [];
-        let cur = prevNote;
-        for (let k = 0; k < unitLen; k++) {
-            let next = null;
-            if (cur) {
-                const curMidi = notesData.chromaticMap[cur];
-                const nearby = diatonicPool.filter(n => {
-                    const d = Math.abs(notesData.chromaticMap[n] - curMidi);
-                    return d >= 1 && d <= 2;
-                });
-                if (nearby.length > 0) {
-                    next = nearby[Math.floor(randomFloat() * nearby.length)];
+    // Cola persistente de contornos melódicos de 4 o 5 notas para toda la pieza
+    const contourQueue = [];
+    const buildContourPhrase = (diatonicPool, lastNote, previousNote) => {
+        const phraseLen = randomFloat() < 0.5 ? 4 : 5;
+        const startNote = generateMelodicNote(diatonicPool, lastNote, previousNote);
+        const startIdx = diatonicPool.indexOf(startNote);
+        if (startIdx === -1 || diatonicPool.length < 3) {
+            const fallback = [startNote];
+            let cur = startNote;
+            let prev = lastNote;
+            for (let k = 1; k < phraseLen; k++) {
+                const next = generateMelodicNote(diatonicPool, cur, prev);
+                fallback.push(next);
+                prev = cur;
+                cur = next;
+            }
+            return fallback;
+        }
+
+        // Si entre lastNote y startNote hubo un salto >= 5ª, el primer paso del contorno debe ir en movimiento contrario
+        let firstStepReqDir = 0;
+        if (lastNote) {
+            const lastMidi = notesData.chromaticMap[lastNote];
+            const startMidi = notesData.chromaticMap[startNote];
+            const lastIdx = diatonicPool.indexOf(lastNote);
+            if (lastMidi !== undefined && startMidi !== undefined && startMidi !== lastMidi) {
+                if (Math.abs(startMidi - lastMidi) >= 7 || (lastIdx !== -1 && Math.abs(startIdx - lastIdx) >= 4)) {
+                    firstStepReqDir = -Math.sign(startMidi - lastMidi);
                 }
             }
-            if (!next) {
-                next = generateMelodicNote(diatonicPool, cur, res.length > 1 ? res[res.length - 2] : null);
+        }
+
+        const allowWideLeaps = ui.difficultySelect.value !== 'basico' && diatonicPool.length >= 6;
+        const contours4 = [
+            [1, 1, 1], [-1, -1, -1],
+            [1, 1, -1], [-1, -1, 1],
+            [1, 2, -1], [-1, -2, 1],
+            [2, 1, -1], [-2, -1, 1],
+            [1, -1, 2], [-1, 1, -2],
+            [2, -1, 1], [-2, 1, -1],
+            [1, -1, -1], [-1, 1, 1],
+            ...(allowWideLeaps ? [[4, -1, -1], [-4, 1, 1], [5, -1, -1], [-5, 1, 1], [4, -1, -2], [-4, 1, 2]] : [])
+        ];
+        const contours5 = [
+            [1, 1, 1, 1], [-1, -1, -1, -1],
+            [1, 1, -1, -1], [-1, -1, 1, 1],
+            [1, 2, -1, -1], [-1, -2, 1, 1],
+            [1, 1, 1, -1], [-1, -1, -1, 1],
+            [2, -1, -1, 1], [-2, 1, 1, -1],
+            [1, -1, 1, 1], [-1, 1, -1, -1],
+            [1, -1, -1, 1], [-1, 1, 1, -1],
+            ...(allowWideLeaps ? [[4, -1, -1, -1], [-4, 1, 1, 1], [1, 4, -1, -1], [-1, -4, 1, 1], [5, -1, -1, -1], [-5, 1, 1, 1]] : [])
+        ];
+
+        const templates = phraseLen === 4 ? contours4 : contours5;
+        const validPhrases = [];
+
+        for (const steps of templates) {
+            if (firstStepReqDir !== 0 && Math.sign(steps[0]) !== firstStepReqDir) continue;
+            let idx = startIdx;
+            const seq = [startNote];
+            let ok = true;
+            for (let k = 0; k < steps.length; k++) {
+                const nextIdx = idx + steps[k];
+                if (nextIdx < 0 || nextIdx >= diatonicPool.length || nextIdx === idx) { ok = false; break; }
+                const prevM = notesData.chromaticMap[diatonicPool[idx]];
+                const nextM = notesData.chromaticMap[diatonicPool[nextIdx]];
+                // Verificar regla: cualquier salto >= 5ª dentro del contorno debe resolver en movimiento contrario en el siguiente paso
+                if (k + 1 < steps.length && (Math.abs(nextM - prevM) >= 7 || Math.abs(steps[k]) >= 4)) {
+                    if (Math.sign(steps[k + 1]) !== -Math.sign(steps[k])) { ok = false; break; }
+                }
+                seq.push(diatonicPool[nextIdx]);
+                idx = nextIdx;
             }
+            if (ok) validPhrases.push(seq);
+        }
+
+        if (validPhrases.length > 0) {
+            return validPhrases[Math.floor(randomFloat() * validPhrases.length)];
+        }
+
+        // Fallback seguro (ej. grupos de 3 notas) manteniendo cero repeticiones y resolución tras salto
+        const fallback = [startNote];
+        let cur = startNote;
+        let prev = lastNote;
+        for (let k = 1; k < phraseLen; k++) {
+            const next = generateMelodicNote(diatonicPool, cur, prev);
+            fallback.push(next);
+            prev = cur;
+            cur = next;
+        }
+        return fallback;
+    };
+
+    const buildStepwiseDiatonicUnit = (unitLen, diatonicPool, prevNote, prevPrevNote) => {
+        const res = [];
+        let cur = prevNote;
+        let prev = prevPrevNote;
+        for (let k = 0; k < unitLen; k++) {
+            const next = generateMelodicNote(diatonicPool, cur, prev);
             res.push(next);
+            prev = cur;
             cur = next;
         }
         return res;
@@ -2093,12 +2593,19 @@ function generateExercise() {
                 const prevN = recentPitches.length > 1 ? recentPitches[recentPitches.length - 2] : null;
                 let pitch;
                 if (state.isWeaknessMode && weakNotePool.length > 0 && randomFloat() < 0.7) {
-                    const validWeak = weakNotePool.filter(wn => diatonicPool.includes(wn));
+                    const validWeak = weakNotePool.filter(wn => diatonicPool.includes(wn) && wn !== lastN);
                     pitch = validWeak.length > 0
                         ? validWeak[Math.floor(randomFloat() * validWeak.length)]
                         : generateMelodicNote(diatonicPool, lastN, prevN);
                 } else {
-                    pitch = generateMelodicNote(diatonicPool, lastN, prevN);
+                    if (contourQueue.length === 0) {
+                        const phrase = buildContourPhrase(diatonicPool, lastN, prevN);
+                        contourQueue.push(...phrase);
+                    }
+                    pitch = contourQueue.shift();
+                    if (pitch === lastN && diatonicPool.length > 1) {
+                        pitch = generateMelodicNote(diatonicPool, lastN, prevN);
+                    }
                 }
                 recentPitches.push(pitch);
                 out.push(pitch);
@@ -2131,17 +2638,23 @@ function generateExercise() {
         const out = [];
         subLengths.forEach((uLen, idx) => {
             const prevNote = recentPitches.length > 0 ? recentPitches[recentPitches.length - 1] : null;
+            const prevPrevNote = recentPitches.length > 1 ? recentPitches[recentPitches.length - 2] : null;
             const useChromatic = state.chromaticMode === 'heavy' ? (uLen >= 2) : (idx === 0 && uLen >= 2);
             let unitNotes = null;
             if (useChromatic) {
-                unitNotes = buildChromaticUnit(uLen, diatonicPool, fullRange, prevNote, measureLock);
+                unitNotes = buildChromaticUnit(uLen, diatonicPool, fullRange, prevNote, prevPrevNote, measureLock);
             }
             if (!unitNotes) {
-                unitNotes = buildStepwiseDiatonicUnit(uLen, diatonicPool, prevNote);
+                unitNotes = buildStepwiseDiatonicUnit(uLen, diatonicPool, prevNote, prevPrevNote);
             }
             unitNotes.forEach(n => {
-                recentPitches.push(n);
-                out.push(n);
+                const lastN = recentPitches.length > 0 ? recentPitches[recentPitches.length - 1] : null;
+                const prevN = recentPitches.length > 1 ? recentPitches[recentPitches.length - 2] : null;
+                const safeNote = (n === lastN && diatonicPool.length > 1)
+                    ? generateMelodicNote(diatonicPool, lastN, prevN)
+                    : n;
+                recentPitches.push(safeNote);
+                out.push(safeNote);
             });
         });
         return out;
@@ -2156,7 +2669,8 @@ function generateExercise() {
                 return !FORBIDDEN_ENHARMONICS.has(base) && !base.includes('##') && !base.includes('bb');
             });
             const diatonicNotePool = fullRange.filter(note => scaleSet.has(note.split('/')[0]));
-            const activeDiatonicPool = diatonicNotePool.length > 0 ? diatonicNotePool : fullRange;
+            const baseDiatonicPool = diatonicNotePool.length > 0 ? diatonicNotePool : fullRange;
+            const activeDiatonicPool = applyNoteGroupFilter(baseDiatonicPool);
 
             const measureLock = {};
             scaleNotesForKey.forEach(nName => {
@@ -2251,6 +2765,69 @@ function generateExercise() {
                     measureContent[idx + k].note = blockPitches[k];
                 }
                 idx = endIdx;
+            }
+
+            // 3. Fase 2 Piano (2 Manos Simultáneas): generar acompañamiento en Clave de Fa (< Do4) para la Mano Izquierda
+            if (state.instrumentType === 'piano' && state.pianoHandsMode === 'simultaneous') {
+                const diff = ui.difficultySelect ? ui.difficultySelect.value : 'basico';
+                const lhMinMidi = diff === 'basico' ? 48 : (diff === 'medium' ? 43 : 36); // C3 / G2 / C2
+                const lhMaxMidi = 59; // B3: estrictamente por debajo de Do central (C4=60)
+                const lhScalePool = notesData.all.filter(n => {
+                    const base = n.split('/')[0];
+                    if (!scaleSet.has(base) || FORBIDDEN_ENHARMONICS.has(base) || base.includes('##') || base.includes('bb')) return false;
+                    const m = notesData.chromaticMap[n];
+                    return m >= lhMinMidi && m <= lhMaxMidi;
+                }).sort((a, b) => notesData.chromaticMap[a] - notesData.chromaticMap[b]);
+
+                if (lhScalePool.length > 0) {
+                    const lhAttackPlan = state.timeSignatureBeats === 4
+                        ? [{ beat: 1, dur: 'h', beats: 2 }, { beat: 3, dur: 'h', beats: 2 }]
+                        : (state.timeSignatureBeats === 3
+                            ? [{ beat: 1, dur: 'h', beats: 2 }, { beat: 3, dur: 'q', beats: 1 }]
+                            : [{ beat: 1, dur: 'h', beats: 2 }]);
+
+                    let lastLhRoot = null;
+                    lhAttackPlan.forEach(slot => {
+                        const targetItem = measureContent.find(it => it.beat === slot.beat && it.subBeat === 0 && !it.isRest);
+                        if (!targetItem) return;
+
+                        let rootCandidates = lhScalePool.filter(n => n !== lastLhRoot);
+                        if (rootCandidates.length === 0) rootCandidates = lhScalePool;
+
+                        if (diff === 'basico') {
+                            const picked = rootCandidates[Math.floor(randomFloat() * rootCandidates.length)];
+                            lastLhRoot = picked;
+                            targetItem.lhNotes = [picked];
+                        } else if (diff === 'medium') {
+                            // Intervalo armónico (3ª o 5ª) dentro del rango < Do4
+                            const maxRootIdx = Math.max(0, lhScalePool.length - 5);
+                            const validRoots = lhScalePool.slice(0, maxRootIdx + 1).filter(n => n !== lastLhRoot);
+                            const pool = validRoots.length > 0 ? validRoots : lhScalePool.slice(0, maxRootIdx + 1);
+                            const root = pool[Math.floor(randomFloat() * pool.length)];
+                            const rIdx = lhScalePool.indexOf(root);
+                            const stepOffset = (rIdx + 4 < lhScalePool.length && randomFloat() < 0.6) ? 4 : Math.min(2, lhScalePool.length - 1 - rIdx);
+                            lastLhRoot = root;
+                            targetItem.lhNotes = stepOffset > 0 ? [root, lhScalePool[rIdx + stepOffset]] : [root];
+                        } else {
+                            // Tríada diatónica completa dentro del rango < Do4
+                            const maxRootIdx = Math.max(0, lhScalePool.length - 5);
+                            const validRoots = lhScalePool.slice(0, maxRootIdx + 1).filter(n => n !== lastLhRoot);
+                            const pool = validRoots.length > 0 ? validRoots : lhScalePool.slice(0, maxRootIdx + 1);
+                            const root = pool[Math.floor(randomFloat() * pool.length)];
+                            const rIdx = lhScalePool.indexOf(root);
+                            lastLhRoot = root;
+                            if (rIdx + 4 < lhScalePool.length) {
+                                targetItem.lhNotes = [root, lhScalePool[rIdx + 2], lhScalePool[rIdx + 4]];
+                            } else if (rIdx + 2 < lhScalePool.length) {
+                                targetItem.lhNotes = [root, lhScalePool[rIdx + 2]];
+                            } else {
+                                targetItem.lhNotes = [root];
+                            }
+                        }
+                        targetItem.lhDuration = slot.dur;
+                        targetItem.lhBeats = slot.beats;
+                    });
+                }
             }
 
             allMeasures.push(measureContent);
@@ -2561,6 +3138,7 @@ async function handleFretboardNoteClick(event) {
         } catch (e) {
             console.error("Error playing note sound on click:", e);
         }
+        state.isMidiPreview = false;
         state.manualNotesToDisplay = [clickedNote];
         renderStave(state.manualNotesToDisplay); 
     }
@@ -2569,7 +3147,8 @@ async function handleFretboardNoteClick(event) {
 function drawFretboardWithCurrentSettings() {
     if (state.exerciseType === 'melodia') {
         const scaleNoteNames = notesData.keySignatures[state.keySignature].notes;
-        drawFretboard(getNoteRangeForDifficulty().filter(note => scaleNoteNames.includes(note.split('/')[0])));
+        const baseDiatonic = getNoteRangeForDifficulty().filter(note => scaleNoteNames.includes(note.split('/')[0]));
+        drawFretboard(applyNoteGroupFilter(baseDiatonic));
     } else drawFretboard([]);
 }
 
@@ -2670,7 +3249,7 @@ function drawFretboard(staticNotes = []) {
     highlightsGroup.setAttribute('id', 'fretboard-highlights'); svg.appendChild(highlightsGroup);
 }
 
-function updateFretboard(playingNotes, rootNoteName = null) {
+function updateFretboard(playingNotes, rootNoteName = null, showAllPositions = false) {
     const highlightsGroup = document.getElementById('fretboard-highlights'); if (!highlightsGroup) return;
     highlightsGroup.innerHTML = '';
     if (!Array.isArray(playingNotes) || playingNotes.length === 0) return;
@@ -2682,7 +3261,7 @@ function updateFretboard(playingNotes, rootNoteName = null) {
         minF = f1; maxF = f2;
     }
     
-    if (state.exerciseType === 'armonia' && playingNotes.length > 1) {
+    if (!showAllPositions && state.exerciseType === 'armonia' && playingNotes.length > 1) {
         const playableVoicing = findPlayableChordVoicingOnFretboard(playingNotes);
         if (playableVoicing) {
             playableVoicing.forEach(pos => notePositions.add(JSON.stringify(pos)));
@@ -2715,6 +3294,21 @@ function updateFretboard(playingNotes, rootNoteName = null) {
     });
 }
 
+function noteToMidiFast(noteStr) {
+    if (!noteStr || typeof noteStr !== 'string') return 60;
+    if (notesData.chromaticMap[noteStr] !== undefined) return notesData.chromaticMap[noteStr];
+    const [name, octStr] = noteStr.split('/');
+    const oct = parseInt(octStr, 10);
+    if (isNaN(oct)) return 60;
+    const baseMap = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    let val = baseMap[name[0].toUpperCase()] ?? 0;
+    for (const ch of name.slice(1)) {
+        if (ch === '#') val++;
+        else if (ch === 'b') val--;
+    }
+    return 12 * (oct + 1) + val;
+}
+
 function renderStave(notesToShow = null) {
     ui.staveContainer.innerHTML = '';
     if (typeof Vex === 'undefined') {
@@ -2722,6 +3316,9 @@ function renderStave(notesToShow = null) {
         setTimeout(() => renderStave(notesToShow), 200);
         return;
     }
+
+    const isGrandStaff = state.instrumentType === 'piano';
+    ui.staveContainer.style.minHeight = isGrandStaff ? '270px' : '';
 
     const VF = Vex.Flow;
     const containerWidth = ui.staveContainer.clientWidth;
@@ -2732,19 +3329,52 @@ function renderStave(notesToShow = null) {
     renderer.resize(containerWidth, containerHeight);
     const context = renderer.getContext();
 
-    const logicalWidth = 480, logicalHeight = 225;
+    const logicalWidth = 480;
+    const logicalHeight = isGrandStaff ? 285 : 225;
     const svgElement = ui.staveContainer.querySelector("svg");
     if (svgElement) {
         svgElement.setAttribute("viewBox", `0 0 ${logicalWidth} ${logicalHeight}`);
         svgElement.setAttribute("preserveAspectRatio", "xMidYMid meet");
     }
 
-    const stave = new VF.Stave(12, 40, logicalWidth - 24); 
-    const vfClef = ui.clefSelect.value === 'G' ? 'treble' : (ui.clefSelect.value === 'F' ? 'bass' : 'alto');
-    stave.addClef(vfClef).addTimeSignature(ui.timeSigSelect.value);
+    let stave, trebleStave = null, bassStave = null;
+    let vfClef = ui.clefSelect.value === 'G' ? 'treble' : (ui.clefSelect.value === 'F' ? 'bass' : 'alto');
 
-    if (state.exerciseType === 'melodia' && state.keySignature !== 'C') stave.addKeySignature(state.keySignature);
-    stave.setContext(context).draw();
+    if (isGrandStaff) {
+        trebleStave = new VF.Stave(28, 22, logicalWidth - 42);
+        bassStave = new VF.Stave(28, 132, logicalWidth - 42);
+        trebleStave.addClef('treble').addTimeSignature(ui.timeSigSelect.value);
+        bassStave.addClef('bass').addTimeSignature(ui.timeSigSelect.value);
+        if (state.exerciseType === 'melodia' && state.keySignature !== 'C') {
+            trebleStave.addKeySignature(state.keySignature);
+            bassStave.addKeySignature(state.keySignature);
+        }
+        trebleStave.setContext(context).draw();
+        bassStave.setContext(context).draw();
+
+        const brace = new VF.StaveConnector(trebleStave, bassStave);
+        brace.setType(VF.StaveConnector.type.BRACE);
+        brace.setContext(context).draw();
+
+        const lineLeft = new VF.StaveConnector(trebleStave, bassStave);
+        lineLeft.setType(VF.StaveConnector.type.SINGLE_LEFT);
+        lineLeft.setContext(context).draw();
+
+        const lineRight = new VF.StaveConnector(trebleStave, bassStave);
+        lineRight.setType(VF.StaveConnector.type.SINGLE_RIGHT);
+        lineRight.setContext(context).draw();
+
+        stave = (ui.clefSelect.value === 'F') ? bassStave : trebleStave;
+        vfClef = (ui.clefSelect.value === 'F') ? 'bass' : 'treble';
+    } else {
+        stave = new VF.Stave(12, 40, logicalWidth - 24);
+        stave.addClef(vfClef).addTimeSignature(ui.timeSigSelect.value);
+        if (state.exerciseType === 'melodia' && state.keySignature !== 'C') stave.addKeySignature(state.keySignature);
+        stave.setContext(context).draw();
+    }
+
+    const guideY1 = isGrandStaff ? '12' : '5';
+    const guideY2 = isGrandStaff ? '245' : '165';
 
     let contentToDraw = notesToShow;
     if (!contentToDraw) {
@@ -2756,7 +3386,7 @@ function renderStave(notesToShow = null) {
         if (svgElement) {
             let guideLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
             guideLine.setAttribute('id', 'guide-line');
-            guideLine.setAttribute('y1', '5'); guideLine.setAttribute('y2', '165');
+            guideLine.setAttribute('y1', guideY1); guideLine.setAttribute('y2', guideY2);
             guideLine.setAttribute('stroke', 'rgba(56, 189, 248, 0.8)'); guideLine.setAttribute('stroke-width', '2');
             guideLine.style.display = 'none'; guideLine.style.transition = 'transform 0.05s linear';
             svgElement.appendChild(guideLine);
@@ -2765,7 +3395,58 @@ function renderStave(notesToShow = null) {
         return;
     }
 
-    const vfNotes = []; const activeAccidentals = {};
+    // En modo Piano (Gran Pentagrama) durante vista previa MIDI en vivo, repartir notas >= C4 a Sol y < C4 a Fa
+    if (isGrandStaff && state.isMidiPreview && !state.exerciseStarted && contentToDraw.length === 1) {
+        const item = contentToDraw[0];
+        const allRaw = Array.isArray(item) ? item : [item];
+        const trebleRaw = allRaw.filter(n => noteToMidiFast(n) >= 60);
+        const bassRaw = allRaw.filter(n => noteToMidiFast(n) < 60);
+
+        const buildPreviewNote = (rawList, targetClef) => {
+            const keys = rawList.map(n => n.toLowerCase());
+            const sn = new VF.StaveNote({ clef: targetClef, keys, duration: 'q', auto_stem: false });
+            sn.hasStem = () => false;
+            keys.forEach((key, idx) => {
+                const accidental = key.split('/')[0].slice(1);
+                if (accidental) sn.addModifier(new VF.Accidental(accidental), idx);
+            });
+            return sn;
+        };
+
+        const voicesToFormat = [];
+        let tVoice = null, bVoice = null;
+        if (trebleRaw.length > 0) {
+            tVoice = new VF.Voice({ num_beats: 1, beat_value: 4 }).setStrict(false).addTickables([buildPreviewNote(trebleRaw, 'treble')]);
+            voicesToFormat.push(tVoice);
+        }
+        if (bassRaw.length > 0) {
+            bVoice = new VF.Voice({ num_beats: 1, beat_value: 4 }).setStrict(false).addTickables([buildPreviewNote(bassRaw, 'bass')]);
+            voicesToFormat.push(bVoice);
+        }
+        if (voicesToFormat.length > 0) {
+            const usableW = Math.max(200, (trebleStave.getNoteEndX() - trebleStave.getNoteStartX()) - 28);
+            new VF.Formatter().joinVoices(voicesToFormat).format(voicesToFormat, usableW);
+            if (tVoice) tVoice.draw(context, trebleStave);
+            if (bVoice) bVoice.draw(context, bassStave);
+        }
+
+        if (svgElement) {
+            let guideLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            guideLine.setAttribute('id', 'guide-line');
+            guideLine.setAttribute('y1', guideY1); guideLine.setAttribute('y2', guideY2);
+            guideLine.setAttribute('stroke', 'rgba(56, 189, 248, 0.8)'); guideLine.setAttribute('stroke-width', '2');
+            guideLine.style.display = 'none'; guideLine.style.transition = 'transform 0.05s linear';
+            svgElement.appendChild(guideLine);
+            ui.guideLine = guideLine;
+        }
+        return;
+    }
+
+    const hasSimultaneousLH = isGrandStaff && contentToDraw.some(it => it && typeof it === 'object' && !Array.isArray(it) && Array.isArray(it.lhNotes) && it.lhNotes.length > 0);
+    // En Piano, cualquier nota por debajo de Do central (MIDI < 60) SIEMPRE se escribe en Clave de Fa
+    const isSplitGrandExercise = isGrandStaff && !hasSimultaneousLH;
+    const vfNotes = []; const activeAccidentalsTreble = {}; const activeAccidentalsBass = {};
+    const trebleTickables = []; const bassTickables = [];
     const beamGroupsMap = {};
     const restPositionKey = vfClef === 'treble' ? 'b/4' : (vfClef === 'bass' ? 'd/3' : 'c/4');
     let totalVoiceBeats = 0;
@@ -2776,28 +3457,48 @@ function renderStave(notesToShow = null) {
         const isChord = Array.isArray(item);
 
         if (isRhythmObj && item.isRest) {
-            const restNote = new VF.StaveNote({ clef: vfClef, keys: [restPositionKey], duration: "qr" });
+            const restNote = new VF.StaveNote({ clef: (isSplitGrandExercise || hasSimultaneousLH) ? 'treble' : vfClef, keys: [(isSplitGrandExercise || hasSimultaneousLH) ? 'b/4' : restPositionKey], duration: "qr" });
             restNote.customTexts = [];
+            restNote._targetStave = (isSplitGrandExercise || hasSimultaneousLH) ? trebleStave : stave;
             vfNotes.push(restNote);
+            if (isSplitGrandExercise) {
+                trebleTickables.push(restNote);
+                bassTickables.push(new VF.GhostNote({ duration: 'q' }));
+            } else if (hasSimultaneousLH) {
+                trebleTickables.push(restNote);
+            }
             totalVoiceBeats += item.beats || 1;
             return;
         }
 
         const rawNotes = isChord
-            ? [...item].sort((a,b) => notesData.chromaticMap[a] - notesData.chromaticMap[b])
+            ? [...item].sort((a,b) => {
+                const ma = notesData.chromaticMap[a];
+                const mb = notesData.chromaticMap[b];
+                return (ma !== undefined && mb !== undefined) ? (ma - mb) : 0;
+            })
             : [isRhythmObj ? item.note : item];
         if (!rawNotes[0]) return;
 
+        // Regla estricta para Piano: toda nota < Do central (MIDI < 60) va a Clave de Fa
+        const itemUseBass = isSplitGrandExercise
+            ? (noteToMidiFast(rawNotes[0]) < 60)
+            : (hasSimultaneousLH ? false : (vfClef === 'bass'));
+        const noteClef = isSplitGrandExercise ? (itemUseBass ? 'bass' : 'treble') : (hasSimultaneousLH ? 'treble' : vfClef);
+        const targetStaveForItem = isSplitGrandExercise ? (itemUseBass ? bassStave : trebleStave) : (hasSimultaneousLH ? trebleStave : stave);
+        const activeAccidentals = itemUseBass ? activeAccidentalsBass : activeAccidentalsTreble;
+
         const keys = rawNotes.map(n => n.toLowerCase().replace('##', '##').replace('bb', 'bb'));
         const noteDuration = isRhythmObj ? (item.duration || "q") : "q";
-        const showStems = state.exerciseType === 'melodia' && state.rhythmMode !== 'quarters';
+        const showStems = (state.exerciseType === 'melodia' && state.rhythmMode !== 'quarters') || hasSimultaneousLH;
 
         const staveNote = new VF.StaveNote({
-            clef: vfClef,
+            clef: noteClef,
             keys: keys,
             duration: noteDuration,
             auto_stem: showStems
         });
+        staveNote._targetStave = targetStaveForItem;
         if (!showStems) {
             staveNote.hasStem = () => false;
         }
@@ -2838,7 +3539,7 @@ function renderStave(notesToShow = null) {
                     const accidental = rawNotes[0].split('/')[0].slice(1);
                     if (accidental) latinName += accidental;
                 }
-                if (state.instrumentTranspose) {
+                if (state.instrumentTranspose && notesData.chromaticMap[rawNotes[0]] !== undefined && !(state.isMidiPreview && !state.exerciseStarted)) {
                     const realMidi = notesData.chromaticMap[rawNotes[0]] + state.instrumentTranspose;
                     const realLatin = getEnharmonicName(realMidi, 'latin');
                     latinName = `${latinName}→${realLatin}`;
@@ -2848,11 +3549,46 @@ function renderStave(notesToShow = null) {
         }
         staveNote.customTexts = customTexts;
         vfNotes.push(staveNote);
+        if (isSplitGrandExercise) {
+            if (itemUseBass) {
+                bassTickables.push(staveNote);
+                trebleTickables.push(new VF.GhostNote({ duration: noteDuration }));
+            } else {
+                trebleTickables.push(staveNote);
+                bassTickables.push(new VF.GhostNote({ duration: noteDuration }));
+            }
+        } else if (hasSimultaneousLH) {
+            trebleTickables.push(staveNote);
+            if (isRhythmObj && Array.isArray(item.lhNotes) && item.lhNotes.length > 0) {
+                const lhKeys = item.lhNotes.map(n => n.toLowerCase());
+                const lhNote = new VF.StaveNote({
+                    clef: 'bass',
+                    keys: lhKeys,
+                    duration: item.lhDuration || 'h',
+                    auto_stem: true
+                });
+                lhKeys.forEach((key, kIdx) => {
+                    const noteLetter = key.charAt(0);
+                    const accidental = key.split('/')[0].slice(1);
+                    const keyNotes = notesData.keySignatures[state.keySignature].notes;
+                    const noteInKey = keyNotes.find(n => n.toLowerCase().startsWith(noteLetter));
+                    const keyAccidental = noteInKey && noteInKey.length > 1 ? noteInKey.slice(1).toLowerCase() : '';
+                    const curAcc = activeAccidentalsBass[noteLetter] === undefined ? keyAccidental : activeAccidentalsBass[noteLetter];
+                    if (accidental !== curAcc) {
+                        if (accidental) lhNote.addModifier(new VF.Accidental(accidental), kIdx);
+                        else lhNote.addModifier(new VF.Accidental("n"), kIdx);
+                        activeAccidentalsBass[noteLetter] = accidental;
+                    }
+                });
+                bassTickables.push(lhNote);
+            }
+        }
         totalVoiceBeats += isRhythmObj ? (item.beats || 1) : 1;
 
         if (isRhythmObj && item.beamGroup) {
-            if (!beamGroupsMap[item.beamGroup]) beamGroupsMap[item.beamGroup] = [];
-            beamGroupsMap[item.beamGroup].push(staveNote);
+            const beamKey = isSplitGrandExercise ? `${item.beamGroup}-${noteClef}` : item.beamGroup;
+            if (!beamGroupsMap[beamKey]) beamGroupsMap[beamKey] = [];
+            beamGroupsMap[beamKey].push(staveNote);
         }
     });
 
@@ -2864,23 +3600,40 @@ function renderStave(notesToShow = null) {
         }
     });
 
-    const voice = new VF.Voice({ num_beats: Math.max(1, Math.round(totalVoiceBeats)), beat_value: 4 });
-    voice.setStrict(false); voice.addTickables(vfNotes);
-    const usableStaveWidth = Math.max(200, (stave.getNoteEndX() - stave.getNoteStartX()) - 28);
-    new VF.Formatter().joinVoices([voice]).format([voice], usableStaveWidth);
-    voice.draw(context, stave);
+    if (isSplitGrandExercise || hasSimultaneousLH) {
+        const numBeats = Math.max(1, Math.round(totalVoiceBeats));
+        const tVoice = new VF.Voice({ num_beats: numBeats, beat_value: 4 }).setStrict(false).addTickables(trebleTickables);
+        const bVoice = bassTickables.length > 0
+            ? new VF.Voice({ num_beats: numBeats, beat_value: 4 }).setStrict(false).addTickables(bassTickables)
+            : null;
+        const usableStaveWidth = Math.max(200, (trebleStave.getNoteEndX() - trebleStave.getNoteStartX()) - 28);
+        const voices = bVoice ? [tVoice, bVoice] : [tVoice];
+        new VF.Formatter().joinVoices(voices).format(voices, usableStaveWidth);
+        tVoice.draw(context, trebleStave);
+        if (bVoice) bVoice.draw(context, bassStave);
+    } else {
+        const voice = new VF.Voice({ num_beats: Math.max(1, Math.round(totalVoiceBeats)), beat_value: 4 });
+        voice.setStrict(false); voice.addTickables(vfNotes);
+        const usableStaveWidth = Math.max(200, (stave.getNoteEndX() - stave.getNoteStartX()) - 28);
+        new VF.Formatter().joinVoices([voice]).format([voice], usableStaveWidth);
+        voice.draw(context, stave);
+    }
     beamsToDraw.forEach(b => b.setContext(context).draw());
 
     state.notePositionsX = vfNotes.map(n => n.getAbsoluteX());
+    state.renderedNoteElements = vfNotes.map(n => (typeof n.getSVGElement === 'function' ? n.getSVGElement() : (n.attrs && n.attrs.el)) || null);
 
     if (svgElement) {
         vfNotes.forEach((vfNote, idx) => {
             if (vfNote.customTexts && vfNote.customTexts.length > 0) {
                 const x = state.notePositionsX[idx] + 6;
+                const noteStave = vfNote._targetStave || stave;
                 vfNote.customTexts.forEach(ct => {
                     const textEl = document.createElementNS("http://www.w3.org/2000/svg", "text");
                     textEl.setAttribute("x", x);
-                    const y = ct.position === 'top' ? 32 : (175 + (ct.offset || 0));
+                    const bottomBaseY = isGrandStaff ? (noteStave === bassStave ? 258 : 122) : 175;
+                    const topBaseY = isGrandStaff ? 16 : 32;
+                    const y = ct.position === 'top' ? topBaseY : (bottomBaseY + (ct.offset || 0));
                     textEl.setAttribute("y", y);
                     textEl.setAttribute("text-anchor", "middle");
                     textEl.setAttribute("font-family", "Inter, sans-serif");
@@ -2895,7 +3648,7 @@ function renderStave(notesToShow = null) {
 
         let guideLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
         guideLine.setAttribute('id', 'guide-line');
-        guideLine.setAttribute('y1', '5'); guideLine.setAttribute('y2', '165');
+        guideLine.setAttribute('y1', guideY1); guideLine.setAttribute('y2', guideY2);
         guideLine.setAttribute('stroke', 'rgba(56, 189, 248, 0.8)'); guideLine.setAttribute('stroke-width', '2');
         guideLine.style.display = 'none'; guideLine.style.transition = 'transform 0.05s linear';
         svgElement.appendChild(guideLine);
@@ -2909,8 +3662,11 @@ function updateGuidePosition(currentEvent) {
         const targetMeasureIdx = currentEvent.displayedMeasureIndex !== undefined
             ? currentEvent.displayedMeasureIndex
             : currentEvent.measureIndex;
-        const noteGroups = svgElement.querySelectorAll('.vf-stavenote');
+        const noteGroups = (state.renderedNoteElements && state.renderedNoteElements.length > 0)
+            ? state.renderedNoteElements
+            : Array.from(svgElement.querySelectorAll('.vf-stavenote'));
         noteGroups.forEach((noteEl, idx) => {
+            if (!noteEl) return;
             let hitKey;
             if (state.exerciseType === 'melodia') {
                 hitKey = `${targetMeasureIdx}-${idx + 1}`;
@@ -3197,7 +3953,10 @@ function extractWaitModeNotes(item) {
     if (Array.isArray(item)) return item;
     if (typeof item === 'object') {
         if (item.isRest) return [];
-        return item.note ? [item.note] : [];
+        const notes = [];
+        if (item.note) notes.push(item.note);
+        if (Array.isArray(item.lhNotes) && item.lhNotes.length > 0) notes.push(...item.lhNotes);
+        return notes;
     }
     return [item];
 }
@@ -3375,7 +4134,7 @@ function waitModeLoop() {
         let wrongDetected = false;
 
         if (state.midiEnabled && state.activeMidiNotes.size > 0 && !inRepeatCooldown) {
-            if (state.exerciseType === 'melodia') {
+            if (state.exerciseType === 'melodia' && expectedMidis.length <= 1) {
                 hit = expectedMidis.some(em => Array.from(state.activeMidiNotes).some(am => (am % 12) === (em % 12)));
             } else {
                 hit = expectedMidis.every(em => Array.from(state.activeMidiNotes).some(am => (am % 12) === (em % 12)));
@@ -4149,10 +4908,13 @@ function scheduler() {
                         activeNoteIndexForVisual = onBeatItem.noteIndex;
                         if (!onBeatItem.isRest && onBeatItem.note) {
                             playingNotes.push(onBeatItem.note);
+                            if (Array.isArray(onBeatItem.lhNotes) && onBeatItem.lhNotes.length > 0) {
+                                playingNotes.push(...onBeatItem.lhNotes);
+                            }
                             const hitKey = `${state.logicalMeasureIndex}-${onBeatItem.noteIndex + 1}`;
                             if (!state.score.expectedNotes[hitKey]) {
                                 state.score.expectedNotes[hitKey] = {
-                                    notes: [onBeatItem.note],
+                                    notes: [...playingNotes],
                                     time: audio.nextNoteTime,
                                     durationSec: beatDuration * (onBeatItem.beats || 1),
                                     wrongFrames: 0,
@@ -4165,6 +4927,10 @@ function scheduler() {
                                 const articulationFactor = beatsVal < 1 ? 0.88 : 0.94;
                                 const noteDurSec = beatDuration * beatsVal * articulationFactor;
                                 playNoteSound(onBeatItem.note, audio.nextNoteTime, noteDurSec);
+                                if (Array.isArray(onBeatItem.lhNotes) && onBeatItem.lhNotes.length > 0) {
+                                    const lhDurSec = beatDuration * (onBeatItem.lhBeats || 2) * 0.94;
+                                    onBeatItem.lhNotes.forEach(lhN => playNoteSound(lhN, audio.nextNoteTime, lhDurSec));
+                                }
                                 if (!state.scheduledSynthNotes) state.scheduledSynthNotes = [];
                                 state.scheduledSynthNotes.push({ start: audio.nextNoteTime, end: audio.nextNoteTime + noteDurSec });
                             }
@@ -4690,7 +5456,10 @@ function attachEventListeners() {
 
     ui.fretPositionSelect.addEventListener('change', (e) => {
         state.fretPosition = e.target.value;
-        if (state.showFretboard) drawFretboardWithCurrentSettings();
+        if (state.showFretboard) {
+            drawFretboardWithCurrentSettings();
+            if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
+        }
         if (state.exerciseStarted) stopExercise(false);
     });
     ui.rhythmSelect.addEventListener('change', (e) => {
@@ -4726,6 +5495,52 @@ function attachEventListeners() {
     });
     ui.synthTypeSelect.addEventListener('change', (e) => state.synthType = e.target.value);
     ui.enableMidiToggle.addEventListener('change', (e) => toggleMidi(e.target.checked));
+    if (ui.customNotesBtn) {
+        ui.customNotesBtn.addEventListener('click', openCustomNotesModal);
+    }
+    if (ui.closeCustomNotesModal) {
+        ui.closeCustomNotesModal.addEventListener('click', () => ui.customNotesModal.classList.add('hidden'));
+    }
+    if (ui.cancelCustomNotesBtn) {
+        ui.cancelCustomNotesBtn.addEventListener('click', () => ui.customNotesModal.classList.add('hidden'));
+    }
+    if (ui.customNotesSelectAllBtn) {
+        ui.customNotesSelectAllBtn.addEventListener('click', () => {
+            tempCustomNotesSet = new Set(getSelectableDiatonicNotes());
+            renderCustomNotesGrid();
+        });
+    }
+    if (ui.customNotesClearBtn) {
+        ui.customNotesClearBtn.addEventListener('click', () => {
+            tempCustomNotesSet.clear();
+            renderCustomNotesGrid();
+        });
+    }
+    if (ui.saveCustomNotesBtn) {
+        ui.saveCustomNotesBtn.addEventListener('click', () => {
+            const selectable = getSelectableDiatonicNotes();
+            if (tempCustomNotesSet.size === 1) {
+                showTemporaryMessage("Selecciona al menos 2 notas (o deja todas para usar el rango completo).", true);
+                return;
+            }
+            if (tempCustomNotesSet.size === 0 || tempCustomNotesSet.size >= selectable.length) {
+                state.customSelectedNotes.clear();
+            } else {
+                state.customSelectedNotes = new Set(tempCustomNotesSet);
+            }
+            ui.customNotesModal.classList.add('hidden');
+            updateCustomNotesButtonLabel();
+            if (state.exerciseStarted) stopExercise(false);
+            if (state.showFretboard) drawFretboardWithCurrentSettings();
+            renderStave(state.manualNotesToDisplay);
+        });
+    }
+    if (ui.enableMidiSoundToggle) {
+        ui.enableMidiSoundToggle.addEventListener('change', (e) => {
+            state.midiSoundEnabled = e.target.checked;
+            if (!state.midiSoundEnabled) stopAllMidiSynthNotes();
+        });
+    }
     ui.speedTrainerToggle.addEventListener('change', (e) => state.speedTrainer = e.target.checked);
     if (ui.waitModeToggle) {
         ui.waitModeToggle.addEventListener('change', (e) => {
@@ -4805,17 +5620,35 @@ function attachEventListeners() {
             playWaitReferenceNote(state.activeVisualEvent.playingNotes || []);
         });
     }
+    if (ui.pianoHandsSelect) {
+        ui.pianoHandsSelect.addEventListener('change', (e) => {
+            state.pianoHandsMode = e.target.value;
+            if (ui.clefSelect) {
+                if (state.pianoHandsMode === 'rh') ui.clefSelect.value = 'G';
+                else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
+                else ui.clefSelect.value = 'GF';
+            }
+            if (state.exerciseStarted) stopExercise(false);
+            updateCustomNotesButtonLabel();
+            renderStave(state.manualNotesToDisplay);
+        });
+    }
     if (ui.instrumentSelect) {
         ui.instrumentSelect.addEventListener('change', (e) => {
             state.instrumentType = e.target.value;
+            if (ui.synthTypeSelect) {
+                const targetSynth = state.instrumentType === 'piano' ? 'classic' : 'guitar';
+                ui.synthTypeSelect.value = targetSynth;
+                state.synthType = targetSynth;
+            }
             updateInstrumentSettings();
             if (state.exerciseStarted) stopExercise(false);
-            showTemporaryMessage(
-                state.instrumentType === 'requinto'
-                    ? 'Modo Requinto Puntero activo (+4ª justa: sonido y micrófono ajustados +5 semitonos).'
-                    : 'Modo Guitarra Estándar activo (afinación E-A-D-G-B-E).',
-                false
-            );
+            const msg = state.instrumentType === 'piano'
+                ? 'Modo Piano / Altura Real activo (no transpositor: suena exactamente como está escrito).'
+                : (state.instrumentType === 'requinto'
+                    ? 'Modo Requinto Puntero activo (transpositor -8ª + 4ª justa: sonido y mic ajustados).'
+                    : 'Modo Guitarra Estándar activo (transpositor -8ª en clave de Sol: E-A-D-G-B-E).');
+            showTemporaryMessage(msg, false);
         });
     }
     if (ui.notationSystemSelect) {
@@ -4909,7 +5742,10 @@ function attachEventListeners() {
         state.showFretboard = e.target.checked;
         ui.fretboardContainer.classList.toggle('hidden', !state.showFretboard);
         ui.enharmonicControlContainer.classList.toggle('hidden', !state.showFretboard);
-        if (state.showFretboard) drawFretboardWithCurrentSettings();
+        if (state.showFretboard) {
+            drawFretboardWithCurrentSettings();
+            if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
+        }
     });
     ui.enableSoundToggle.addEventListener('change', (e) => { state.soundEnabled = e.target.checked; updateHeadphonesWarning(); });
     ui.enableMetronome.addEventListener('change', (e) => { state.metronomeEnabled = e.target.checked; updateHeadphonesWarning(); });
@@ -4975,7 +5811,10 @@ function attachEventListeners() {
     ui.keySigSelect.addEventListener('change', () => {
         state.keySignature = ui.keySigSelect.value;
         state.enharmonicPreference = 'auto'; ui.enharmonicSelect.value = 'auto';
-        if (state.showFretboard) drawFretboardWithCurrentSettings();
+        if (state.showFretboard) {
+            drawFretboardWithCurrentSettings();
+            if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
+        }
         if (state.exerciseStarted) stopExercise(false); 
         renderStave(state.exerciseStarted ? state.currentDisplayedContent : state.manualNotesToDisplay);
     });
@@ -5105,9 +5944,24 @@ function attachEventListeners() {
         else if (key === 'i') { e.preventDefault(); ui.importBtn.click(); }
         else if (key === 'v') { e.preventDefault(); toggleDisplayInfo(); }
         else if (key === 'q') {
-            if (ui.instrumentSelect) {
+            if (ui.pianoHandsSelect) {
+        ui.pianoHandsSelect.addEventListener('change', (e) => {
+            state.pianoHandsMode = e.target.value;
+            if (ui.clefSelect) {
+                if (state.pianoHandsMode === 'rh') ui.clefSelect.value = 'G';
+                else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
+                else ui.clefSelect.value = 'GF';
+            }
+            if (state.exerciseStarted) stopExercise(false);
+            updateCustomNotesButtonLabel();
+            renderStave(state.manualNotesToDisplay);
+        });
+    }
+    if (ui.instrumentSelect) {
                 e.preventDefault();
-                ui.instrumentSelect.value = ui.instrumentSelect.value === 'requinto' ? 'guitar' : 'requinto';
+                const order = ['guitar', 'requinto', 'piano'];
+                const nextIdx = (order.indexOf(ui.instrumentSelect.value) + 1) % order.length;
+                ui.instrumentSelect.value = order[nextIdx];
                 ui.instrumentSelect.dispatchEvent(new Event('change'));
             }
         } else if (key === 'z') {
@@ -5190,6 +6044,20 @@ function updateHarmonyControlsVisibility() {
     const showNames = ui.showNoteNamesToggle.checked; const difficulty = ui.difficultySelect.value;
     ui.keySigContainer.classList.toggle('hidden', isHarmony);
     if (ui.rhythmOptionsContainer) ui.rhythmOptionsContainer.classList.toggle('hidden', isHarmony);
+    if (ui.noteGroupContainer) ui.noteGroupContainer.classList.toggle('hidden', isHarmony);
+    const optClefGrand = document.getElementById('opt-clef-grand');
+    const allowGrandClef = state.instrumentType === 'piano' && !isHarmony;
+    if (ui.pianoHandsContainer) {
+        ui.pianoHandsContainer.classList.toggle('hidden', !allowGrandClef);
+    }
+    if (optClefGrand) {
+        optClefGrand.classList.toggle('hidden', !allowGrandClef);
+        optClefGrand.hidden = !allowGrandClef;
+        if (!allowGrandClef && ui.clefSelect && ui.clefSelect.value === 'GF') {
+            ui.clefSelect.value = 'G';
+        }
+    }
+    updateCustomNotesButtonLabel();
     if (ui.chromaticOptionsContainer) ui.chromaticOptionsContainer.classList.toggle('hidden', isHarmony);
     if (ui.chromaticAccidentalContainer) ui.chromaticAccidentalContainer.classList.toggle('hidden', isHarmony);
 
