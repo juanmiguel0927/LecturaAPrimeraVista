@@ -90,6 +90,7 @@ function initializeElements() {
         customQuadChordTypeModal: get('custom-quad-chord-type-modal'), closeQuadChordTypeModalBtn: get('close-quad-chord-type-modal'), quadChordTypeCheckboxes: get('quad-chord-type-checkboxes'), cancelQuadChordTypeSelectionBtn: get('cancel-quad-chord-type-selection'), saveQuadChordTypeSelectionBtn: get('save-quad-chord-type-selection'),
         customQuadInversionModal: get('custom-quad-inversion-modal'), closeQuadInversionModalBtn: get('close-quad-inversion-modal'), quadInversionCheckboxes: get('quad-inversion-checkboxes'), cancelQuadInversionSelectionBtn: get('cancel-quad-inversion-selection'), saveQuadInversionSelectionBtn: get('save-quad-inversion-selection'),
         showFretboardToggle: get('show-fretboard'), enableSoundToggle: get('enable-sound'), fretboardContainer: get('fretboard-container'), soundControlContainer: get('sound-control-container'), fretboardControlContainer: get('fretboard-control-container'),
+        visualInstrumentContainer: get('visual-instrument-container'), bassStringsContainer: get('bass-strings-container'), bassStringsSelect: get('bass-strings-select'),
         enharmonicSelect: get('enharmonic-select'), enharmonicControlContainer: get('enharmonic-control-container'), enableMetronome: get('enable-metronome'), noteVolume: get('note-volume'), metronomeVolume: get('metronome-volume'), metronomeSoundSelect: get('metronome-sound-select'), audioControlsContainer: get('audio-controls-container'), userDisplay: get('user-display'), streakDisplay: get('streak-display'), changeUserButton: get('change-user-button'), historyButton: get('history-button'), historyModal: get('history-modal'), closeHistoryModal: get('close-history-modal'), historyTableBody: get('history-table-body'), noHistoryMessage: get('no-history-message'),
         exportBtn: get('export-button'), importBtn: get('import-button'), importInput: get('import-file'), exportImportMsg: get('export-import-msg'),
         enableMicToggle: get('enable-mic'), micControlContainer: get('mic-control-container'), 
@@ -161,7 +162,7 @@ function initializeAppState() {
         consecutivePerfectMeasures: 0, mediaRecorder: null, recordedChunks: [],
         activeCampaignStage: null, currentRenderKey: null, pitchHistory: [],
         micDeviceId: '', micSensitivity: 1.2, micToleranceCents: 40, micLatencyMs: 0, micEchoCancel: false,
-        instrumentType: 'guitar', instrumentTranspose: 0, pianoHandsMode: 'alternate', notationSystem: 'american',
+        instrumentType: 'guitar', instrumentTranspose: 0, bassStrings: 4, pianoHandsMode: 'alternate', selectedVisualPanels: new Set(['guitar']), visualPanelsCustomized: false, notationSystem: 'american',
         isCalibratingMic: false, micMonitorRafId: null, micPanelCollapsed: false, configPanelCollapsed: false,
         waitStepMeasure: 0, waitStepIndex: 0, waitStepHitMs: 0, waitStepCooldownUntil: 0,
         waitStepMuteUntil: 0, waitStepNeedsFreshAttack: false,
@@ -682,9 +683,10 @@ function updateMicLevelMeter(rms, detectedPitch = -1) {
 }
 
 function getInstrumentSoundingOffset() {
-    if (state.instrumentType === 'piano') return 0; // Piano / Altura Real: no transpositor (suena exactamente como está escrito)
+    if (state.instrumentType === 'piano') return 0; // Piano: no transpositor (suena exactamente como está escrito)
+    if (state.instrumentType === 'bass') return -12; // Bajo 4 cuerdas: se escribe 1 octava arriba en Clave de Fa (-12 st)
     const isTreble = !ui.clefSelect || ui.clefSelect.value === 'G';
-    // En clave de Sol, la guitarra y el requinto se escriben 1 octava arriba de su sonido real (-12 st).
+    // En clave de Sol, la guitarra se escribe 1 octava arriba de su sonido real (-12 st).
     // El requinto puntero suena una 4ª justa arriba de la guitarra (-12 + 5 = -7 st respecto a lo escrito).
     return (isTreble ? -12 : 0) + (state.instrumentTranspose || 0);
 }
@@ -692,8 +694,9 @@ function getInstrumentSoundingOffset() {
 function updateInstrumentSettings() {
     const isRequinto = state.instrumentType === 'requinto';
     const isPiano = state.instrumentType === 'piano';
+    const isBass = state.instrumentType === 'bass';
     const isLatin = state.notationSystem === 'latin';
-    state.instrumentTranspose = isRequinto ? 5 : 0; // Requinto puntero: 4ª justa arriba (+5 semitonos); Guitarra y Piano: 0
+    state.instrumentTranspose = isRequinto ? 5 : 0; // Requinto puntero: +5 st sobre guitarra; Guitarra, Bajo y Piano: 0
     document.body.classList.toggle('latin-notation', isLatin);
     if (ui.micRequintoBadge) {
         ui.micRequintoBadge.classList.toggle('hidden', !isRequinto);
@@ -703,6 +706,21 @@ function updateInstrumentSettings() {
             ui.tunerTuningHint.textContent = isLatin
                 ? 'Piano / Altura Real (No transpositor): Do4 = 261.6 Hz · La4 = 440 Hz'
                 : 'Piano / Concert Pitch (Non-transposing): C4 = 261.6 Hz · A4 = 440 Hz';
+        } else if (isBass) {
+            const bStr = state.bassStrings || 4;
+            if (bStr === 6) {
+                ui.tunerTuningHint.textContent = isLatin
+                    ? 'Bajo 6 cuerdas (6ª→1ª): Si0 - Mi1 - La1 - Re2 - Sol2 - Do3 (escrito +8ª en Fa)'
+                    : 'Bass 6-string (6th→1st): B0 - E1 - A1 - D2 - G2 - C3 (written +8va in Bass clef)';
+            } else if (bStr === 5) {
+                ui.tunerTuningHint.textContent = isLatin
+                    ? 'Bajo 5 cuerdas (5ª→1ª): Si0 - Mi1 - La1 - Re2 - Sol2 (escrito +8ª en Fa)'
+                    : 'Bass 5-string (5th→1st): B0 - E1 - A1 - D2 - G2 (written +8va in Bass clef)';
+            } else {
+                ui.tunerTuningHint.textContent = isLatin
+                    ? 'Bajo 4 cuerdas (4ª→1ª): Mi1 - La1 - Re2 - Sol2 (escrito +8ª en Fa)'
+                    : 'Bass 4-string (4th→1st): E1 - A1 - D2 - G2 (written +8va in Bass clef)';
+            }
         } else if (isRequinto) {
             ui.tunerTuningHint.textContent = isLatin
                 ? 'Requinto Puntero (6ª→1ª): La2 - Re3 - Sol3 - Do4 - Mi4 - La4'
@@ -712,6 +730,10 @@ function updateInstrumentSettings() {
                 ? 'Guitarra (6ª→1ª): Mi2 - La2 - Re3 - Sol3 - Si3 - Mi4'
                 : 'Guitarra (6ª→1ª): E2 - A2 - D3 - G3 - B3 - E4';
         }
+    }
+    const fretboardLabel = document.querySelector('label[for="show-fretboard"]');
+    if (fretboardLabel) {
+        fretboardLabel.textContent = state.instrumentType === 'piano' ? '🎹 Teclado:' : 'Mástil:';
     }
     const optClefGrand = document.getElementById('opt-clef-grand');
     const allowGrandClef = isPiano && state.exerciseType === 'melodia';
@@ -730,6 +752,12 @@ function updateInstrumentSettings() {
         else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
         else ui.clefSelect.value = 'GF';
     }
+    if (!state.visualPanelsCustomized) {
+        const defaultPanel = isPiano ? 'piano' : (isBass ? 'bass' : (isRequinto ? 'requinto' : 'guitar'));
+        state.selectedVisualPanels = new Set([defaultPanel]);
+        syncVisualPanelCheckboxes();
+    }
+    updateBassStringsControlVisibility();
     updateConfigSummaryPill();
     updateCustomNotesButtonLabel();
     if (state.showFretboard) {
@@ -741,7 +769,7 @@ function updateInstrumentSettings() {
 
 function updateConfigSummaryPill() {
     if (!ui.configSummaryPill) return;
-    const inst = state.instrumentType === 'piano' ? '🎹 Piano' : (state.instrumentType === 'requinto' ? '🎸 Requinto' : '🎸 Guitarra');
+    const inst = state.instrumentType === 'piano' ? '🎹 Piano' : (state.instrumentType === 'bass' ? '🎸 Bajo' : (state.instrumentType === 'requinto' ? '🎸 Requinto' : '🎸 Guitarra'));
     const mode = state.exerciseType === 'melodia' ? 'Melodía' : `Armonía (${state.notesPerChord}v)`;
     const bpm = ui.tempoInput ? (ui.tempoInput.value || 60) : 60;
     const waitTxt = state.waitMode ? ' • ⏸️ Espera' : ` • ${bpm} BPM`;
@@ -754,23 +782,6 @@ function setConfigPanelCollapsed(collapsed) {
     if (ui.configSummaryPill) ui.configSummaryPill.classList.toggle('hidden', !state.configPanelCollapsed);
     if (ui.toggleConfigPanelBtn) {
         ui.toggleConfigPanelBtn.textContent = state.configPanelCollapsed ? '▸ Mostrar Opciones' : '▾ Ocultar Opciones';
-    }
-    const optClefGrand = document.getElementById('opt-clef-grand');
-    const allowGrandClef = isPiano && state.exerciseType === 'melodia';
-    if (ui.pianoHandsContainer) {
-        ui.pianoHandsContainer.classList.toggle('hidden', !allowGrandClef);
-    }
-    if (optClefGrand) {
-        optClefGrand.classList.toggle('hidden', !allowGrandClef);
-        optClefGrand.hidden = !allowGrandClef;
-        if (!allowGrandClef && ui.clefSelect && ui.clefSelect.value === 'GF') {
-            ui.clefSelect.value = 'G';
-        }
-    }
-    if (allowGrandClef && ui.clefSelect) {
-        if (state.pianoHandsMode === 'rh') ui.clefSelect.value = 'G';
-        else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
-        else ui.clefSelect.value = 'GF';
     }
     updateConfigSummaryPill();
 }
@@ -1154,16 +1165,14 @@ function updateMidiLivePreview() {
 
     if (sortedMidis.length > 0) {
         state.isMidiPreview = true;
-        const staffNotes = sortedMidis.map(m => midiToNoteString(m));
+        const soundingOff = getInstrumentSoundingOffset();
+        const staffNotes = sortedMidis.map(m => midiToNoteString(m - soundingOff));
         state.manualNotesToDisplay = staffNotes.length === 1 ? [staffNotes[0]] : [staffNotes];
         renderStave(state.manualNotesToDisplay);
     }
 
     if (state.showFretboard) {
-        const fretNotes = sortedMidis
-            .map(m => getFretboardNoteKeyForMidi(m))
-            .filter(Boolean);
-        updateFretboard(fretNotes, null, true);
+        highlightRealMidisOnVisuals(sortedMidis, null, true);
     }
 }
 
@@ -1945,7 +1954,22 @@ function getNoteRangeForDifficulty() {
             if (difficulty === 'basico') { minNote = 'F/3'; maxNote = 'G/4'; }
             else if (difficulty === 'medium') { minNote = 'C/3'; maxNote = 'C/5'; }
             else { minNote = 'G/2'; maxNote = 'G/5'; }
-        } else if (clef === 'G') {
+        } else if (state.instrumentType === 'bass') {
+        const bStr = state.bassStrings || 4;
+        if (bStr === 6) {
+            if (difficulty === 'basico') { minNote = 'E/2'; maxNote = 'C/4'; }
+            else if (difficulty === 'medium') { minNote = 'B/1'; maxNote = 'F/4'; }
+            else { minNote = 'B/1'; maxNote = 'D/5'; }
+        } else if (bStr === 5) {
+            if (difficulty === 'basico') { minNote = 'E/2'; maxNote = 'A/3'; }
+            else if (difficulty === 'medium') { minNote = 'B/1'; maxNote = 'D/4'; }
+            else { minNote = 'B/1'; maxNote = 'A/4'; }
+        } else {
+            if (difficulty === 'basico') { minNote = 'E/2'; maxNote = 'A/3'; }
+            else if (difficulty === 'medium') { minNote = 'E/2'; maxNote = 'D/4'; }
+            else { minNote = 'E/2'; maxNote = 'A/4'; }
+        }
+    } else if (clef === 'G') {
             if (difficulty === 'basico') { minNote = 'C/4'; maxNote = 'E/5'; }
             else if (difficulty === 'medium') { minNote = 'C/4'; maxNote = 'A/5'; }
             else { minNote = 'C/4'; maxNote = 'C/6'; }
@@ -1957,6 +1981,21 @@ function getNoteRangeForDifficulty() {
             if (difficulty === 'basico') { minNote = 'F/3'; maxNote = 'G/4'; }
             else if (difficulty === 'medium') { minNote = 'C/3'; maxNote = 'C/5'; }
             else { minNote = 'G/2'; maxNote = 'E/5'; }
+        }
+    } else if (state.instrumentType === 'bass') {
+        const bStr = state.bassStrings || 4;
+        if (bStr === 6) {
+            if (difficulty === 'basico') { minNote = 'E/2'; maxNote = 'C/4'; }
+            else if (difficulty === 'medium') { minNote = 'B/1'; maxNote = 'F/4'; }
+            else { minNote = 'B/1'; maxNote = 'D/5'; }
+        } else if (bStr === 5) {
+            if (difficulty === 'basico') { minNote = 'E/2'; maxNote = 'A/3'; }
+            else if (difficulty === 'medium') { minNote = 'B/1'; maxNote = 'D/4'; }
+            else { minNote = 'B/1'; maxNote = 'A/4'; }
+        } else {
+            if (difficulty === 'basico') { minNote = 'E/2'; maxNote = 'A/3'; }
+            else if (difficulty === 'medium') { minNote = 'E/2'; maxNote = 'D/4'; }
+            else { minNote = 'E/2'; maxNote = 'A/4'; }
         }
     } else if (clef === 'G') {
         if (difficulty === 'basico') { minNote = 'E/4'; maxNote = 'F/5'; }
@@ -3128,39 +3167,511 @@ function getEnharmonicName(midiVal, forceSystem = null) {
 
 // Renderizado del mástil SVG, pentagrama VexFlow y guía visual
 
+function getBassOpenRealMidis() {
+    const count = state.bassStrings || 4;
+    if (count === 6) return [48, 43, 38, 33, 28, 23]; // C3, G2, D2, A1, E1, B0
+    if (count === 5) return [43, 38, 33, 28, 23];     // G2, D2, A1, E1, B0
+    return [43, 38, 33, 28];                           // G2, D2, A1, E1
+}
+
+function updateBassStringsControlVisibility() {
+    if (!ui.bassStringsContainer) return;
+    const show = state.instrumentType === 'bass' || (state.showFretboard && state.selectedVisualPanels && state.selectedVisualPanels.has('bass'));
+    ui.bassStringsContainer.classList.toggle('hidden', !show);
+}
+
+function syncVisualPanelCheckboxes() {
+    document.querySelectorAll('.visual-panel-checkbox').forEach(cb => {
+        cb.checked = state.selectedVisualPanels.has(cb.dataset.visualPanel);
+    });
+}
+
+function getActiveVisualPanels() {
+    const order = ['piano', 'guitar', 'requinto', 'bass'];
+    const selected = order.filter(p => state.selectedVisualPanels && state.selectedVisualPanels.has(p));
+    if (selected.length > 0) return selected;
+    if (state.instrumentType === 'piano') return ['piano'];
+    if (state.instrumentType === 'bass') return ['bass'];
+    return [state.instrumentType === 'requinto' ? 'requinto' : 'guitar'];
+}
+
+function formatMidiWithOctave(midiVal) {
+    const oct = Math.floor(midiVal / 12) - 1;
+    return `${getEnharmonicName(midiVal)}${oct}`;
+}
+
+function updatePitchRelationBar(realMidis) {
+    const bar = document.getElementById('pitch-relation-bar');
+    if (!bar) return;
+    if (!Array.isArray(realMidis) || realMidis.length === 0) {
+        bar.innerHTML = '<span class="text-zinc-400">Haz clic en cualquier tecla o traste (o toca tu MIDI) para ver cómo suena en Piano y dónde se escribe en cada instrumento.</span>';
+        return;
+    }
+    const m = realMidis[0];
+    const pianoTxt = realMidis.map(formatMidiWithOctave).join(', ');
+    const parts = [];
+    if (m >= 40 && m <= 79) {
+        parts.push(`<span class="text-amber-300">Guitarra: <strong>${formatMidiWithOctave(m + 12)}</strong> (Sol)</span>`);
+    }
+    if (m >= 45 && m <= 84) {
+        parts.push(`<span class="text-purple-300">Requinto: <strong>${formatMidiWithOctave(m + 7)}</strong> (Sol)</span>`);
+    }
+    const bStr = state.bassStrings || 4;
+    const bassMin = bStr >= 5 ? 23 : 28;
+    const bassMax = bStr === 6 ? 63 : 58;
+    if (m >= bassMin && m <= bassMax) {
+        parts.push(`<span class="text-sky-300">Bajo ${bStr}c: <strong>${formatMidiWithOctave(m + 12)}</strong> (Fa)</span>`);
+    }
+    const writtenInfo = parts.length > 0 ? parts.join(' · ') : '<span class="text-zinc-400">Solo rango de Piano</span>';
+    bar.innerHTML = `<span class="text-emerald-400 font-bold">🔊 Suena real (Piano): ${pianoTxt}</span> <span class="text-zinc-500 mx-1">|</span> <span class="text-zinc-300">✍️ Escrito →</span> ${writtenInfo}`;
+}
+
+function getFretboardKeyForRealMidi(realMidi, transposeSt = 0) {
+    const writtenGuitarMidi = realMidi + 12 - transposeSt;
+    if (writtenGuitarMidi < 52 || writtenGuitarMidi > 91) return null;
+    const key = midiToNoteString(writtenGuitarMidi);
+    if (notesData.guitarFretboard[key]) return key;
+    return Object.keys(notesData.guitarFretboard).find(k => notesData.chromaticMap[k] === writtenGuitarMidi) || null;
+}
+
+async function handleVisualPitchClick(realMidi) {
+    if (state.exerciseStarted || isNaN(realMidi)) return;
+    const staffMidi = realMidi - getInstrumentSoundingOffset();
+    const staffNote = midiToNoteString(staffMidi);
+    try {
+        await initAudioEngine();
+        playNoteSound(staffNote, audio.context.currentTime, 0.7);
+    } catch (e) {
+        console.error("Error playing visual note sound:", e);
+    }
+    state.isMidiPreview = false;
+    state.manualNotesToDisplay = [staffNote];
+    renderStave(state.manualNotesToDisplay);
+    highlightRealMidisOnVisuals([realMidi], null, true);
+}
+
 async function handleFretboardNoteClick(event) {
     if (state.exerciseStarted) return;
     const clickedNote = event.currentTarget.dataset.note;
-    if (clickedNote) {
-        try {
-            await initAudioEngine();
-            playNoteSound(clickedNote, audio.context.currentTime);
-        } catch (e) {
-            console.error("Error playing note sound on click:", e);
-        }
-        state.isMidiPreview = false;
-        state.manualNotesToDisplay = [clickedNote];
-        renderStave(state.manualNotesToDisplay); 
+    const panelTranspose = parseInt(event.currentTarget.dataset.transpose || String(state.instrumentTranspose || 0), 10);
+    if (clickedNote && notesData.chromaticMap[clickedNote] !== undefined) {
+        const realMidi = notesData.chromaticMap[clickedNote] - 12 + panelTranspose;
+        await handleVisualPitchClick(realMidi);
     }
 }
 
+async function handlePianoKeyClick(event) {
+    if (state.exerciseStarted) return;
+    const midiVal = parseInt(event.currentTarget.dataset.midi, 10);
+    if (isNaN(midiVal)) return;
+    await handleVisualPitchClick(midiVal);
+}
+
+function drawPianoKeyboard(staticRealMidis = [], targetContainer = null) {
+    const container = targetContainer || ui.fretboardContainer;
+    if (!container) return;
+    if (!targetContainer) container.innerHTML = '';
+
+    const MIN_MIDI = 23; // B0 (cubre Bajo 5/6 cuerdas desde B0=23, Bajo 4c E1=28, Guitarra E2=40, Requinto A2=45 hasta C6=84)
+    const MAX_MIDI = 84; // C6 (5 octavas completas = 61 teclas)
+    const isBlackPC = (pc) => [1, 3, 6, 8, 10].includes(pc);
+
+    const whiteKeys = [];
+    const blackKeys = [];
+    let whiteIndex = 0;
+
+    for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
+        const pc = m % 12;
+        if (!isBlackPC(pc)) {
+            whiteKeys.push({ midi: m, idx: whiteIndex });
+            whiteIndex++;
+        } else {
+            blackKeys.push({ midi: m, leftWhiteIdx: whiteIndex - 1 });
+        }
+    }
+
+    const whiteW = 26;
+    const whiteH = 128;
+    const blackW = 16;
+    const blackH = 78;
+    const padX = 8;
+    const padTop = 10;
+    const svgWidth = (whiteKeys.length * whiteW) + padX * 2;
+    const svgHeight = whiteH + padTop + 10;
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('id', 'piano-keyboard-svg');
+    svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.style.maxHeight = '185px';
+    container.appendChild(svg);
+
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('width', '100%');
+    bg.setAttribute('height', '100%');
+    bg.setAttribute('fill', '#18181b');
+    bg.setAttribute('rx', '8');
+    svg.appendChild(bg);
+
+    const felt = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    felt.setAttribute('x', padX);
+    felt.setAttribute('y', padTop - 3);
+    felt.setAttribute('width', whiteKeys.length * whiteW);
+    felt.setAttribute('height', 4);
+    felt.setAttribute('fill', '#991b1b');
+    svg.appendChild(felt);
+
+    const staticMidiSet = new Set(staticRealMidis);
+    const tonicName = notesData.keySignatures[state.keySignature]?.notes?.[0] || 'C';
+    const tonicMidiClass = notesData.chromaticMap[`${tonicName}/4`] !== undefined
+        ? (notesData.chromaticMap[`${tonicName}/4`] % 12)
+        : 0;
+
+    whiteKeys.forEach(({ midi, idx }) => {
+        const x = padX + idx * whiteW;
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.classList.add('clickable-note', 'piano-key-group');
+        g.dataset.midi = String(midi);
+        g.dataset.keyType = 'white';
+        g.style.cursor = 'pointer';
+        g.addEventListener('click', handlePianoKeyClick);
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('class', 'piano-key-rect');
+        rect.setAttribute('x', x);
+        rect.setAttribute('y', padTop);
+        rect.setAttribute('width', whiteW - 1);
+        rect.setAttribute('height', whiteH);
+        rect.setAttribute('rx', '3');
+        rect.setAttribute('fill', '#f8fafc');
+        rect.setAttribute('stroke', '#94a3b8');
+        rect.setAttribute('stroke-width', '1');
+        g.appendChild(rect);
+
+        if (staticMidiSet.has(midi)) {
+            const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            dot.setAttribute('cx', x + (whiteW - 1) / 2);
+            dot.setAttribute('cy', padTop + whiteH - 24);
+            dot.setAttribute('r', 3.5);
+            dot.setAttribute('fill', (midi % 12) === tonicMidiClass ? '#ef4444' : '#3b82f6');
+            dot.setAttribute('opacity', '0.75');
+            g.appendChild(dot);
+        }
+
+        if (midi % 12 === 0) {
+            const oct = Math.floor(midi / 12) - 1;
+            const cLabel = state.notationSystem === 'latin' ? `Do${oct}` : `C${oct}`;
+            const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            txt.setAttribute('x', x + (whiteW - 1) / 2);
+            txt.setAttribute('y', padTop + whiteH - 7);
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('font-size', midi === 60 ? '10px' : '9px');
+            txt.setAttribute('font-weight', midi === 60 ? 'bold' : '600');
+            txt.setAttribute('fill', midi === 60 ? '#059669' : '#64748b');
+            txt.setAttribute('pointer-events', 'none');
+            txt.textContent = cLabel;
+            g.appendChild(txt);
+        }
+
+        svg.appendChild(g);
+    });
+
+    blackKeys.forEach(({ midi, leftWhiteIdx }) => {
+        const x = padX + (leftWhiteIdx + 1) * whiteW - (blackW / 2) - 0.5;
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.classList.add('clickable-note', 'piano-key-group');
+        g.dataset.midi = String(midi);
+        g.dataset.keyType = 'black';
+        g.style.cursor = 'pointer';
+        g.addEventListener('click', handlePianoKeyClick);
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('class', 'piano-key-rect');
+        rect.setAttribute('x', x);
+        rect.setAttribute('y', padTop);
+        rect.setAttribute('width', blackW);
+        rect.setAttribute('height', blackH);
+        rect.setAttribute('rx', '2.5');
+        rect.setAttribute('fill', '#1f2937');
+        rect.setAttribute('stroke', '#09090b');
+        rect.setAttribute('stroke-width', '1');
+        g.appendChild(rect);
+
+        if (staticMidiSet.has(midi)) {
+            const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            dot.setAttribute('cx', x + blackW / 2);
+            dot.setAttribute('cy', padTop + blackH - 12);
+            dot.setAttribute('r', 3);
+            dot.setAttribute('fill', (midi % 12) === tonicMidiClass ? '#ef4444' : '#60a5fa');
+            g.appendChild(dot);
+        }
+
+        svg.appendChild(g);
+    });
+
+    const highlightsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    highlightsGroup.setAttribute('id', 'piano-highlights');
+    svg.appendChild(highlightsGroup);
+}
+
+function updatePianoKeyboard(realMidis) {
+    const svg = document.getElementById('piano-keyboard-svg');
+    if (!svg) return;
+    const highlightsGroup = document.getElementById('piano-highlights');
+    if (highlightsGroup) highlightsGroup.innerHTML = '';
+
+    svg.querySelectorAll('.piano-key-group').forEach(g => {
+        const rect = g.querySelector('.piano-key-rect');
+        if (!rect) return;
+        rect.setAttribute('fill', g.dataset.keyType === 'black' ? '#1f2937' : '#f8fafc');
+    });
+
+    if (!Array.isArray(realMidis) || realMidis.length === 0) return;
+
+    const activeMidis = new Set(realMidis);
+    activeMidis.forEach(midi => {
+        const g = svg.querySelector(`.piano-key-group[data-midi="${midi}"]`);
+        if (!g) return;
+        const rect = g.querySelector('.piano-key-rect');
+        if (!rect) return;
+        const isBlack = g.dataset.keyType === 'black';
+        const fillCol = midi >= 60
+            ? (isBlack ? '#059669' : '#34d399')
+            : (isBlack ? '#0284c7' : '#38bdf8');
+        rect.setAttribute('fill', fillCol);
+
+        if (highlightsGroup) {
+            const rx = parseFloat(rect.getAttribute('x'));
+            const ry = parseFloat(rect.getAttribute('y'));
+            const rw = parseFloat(rect.getAttribute('width'));
+            const rh = parseFloat(rect.getAttribute('height'));
+            const oct = Math.floor(midi / 12) - 1;
+            const noteLabel = getEnharmonicName(midi) + (isBlack ? '' : oct);
+
+            const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            txt.setAttribute('x', rx + rw / 2);
+            txt.setAttribute('y', isBlack ? (ry + rh - 10) : (ry + rh - 36));
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('font-size', isBlack ? '7.5px' : '9.5px');
+            txt.setAttribute('font-weight', 'bold');
+            txt.setAttribute('fill', isBlack ? '#ffffff' : '#09090b');
+            txt.setAttribute('pointer-events', 'none');
+            txt.textContent = noteLabel;
+            highlightsGroup.appendChild(txt);
+        }
+    });
+}
+
 function drawFretboardWithCurrentSettings() {
+    const container = ui.fretboardContainer;
+    if (!container) return;
+    container.innerHTML = '';
+
+    const panels = getActiveVisualPanels();
+    container.dataset.panelCount = String(panels.length);
+    const showHeaders = panels.length > 1;
+    const soundingOff = getInstrumentSoundingOffset();
+
+    let activeRealMidis = [];
     if (state.exerciseType === 'melodia') {
         const scaleNoteNames = notesData.keySignatures[state.keySignature].notes;
         const baseDiatonic = getNoteRangeForDifficulty().filter(note => scaleNoteNames.includes(note.split('/')[0]));
-        drawFretboard(applyNoteGroupFilter(baseDiatonic));
-    } else drawFretboard([]);
+        const activeWritten = applyNoteGroupFilter(baseDiatonic);
+        activeRealMidis = activeWritten.map(n => noteToMidiFast(n) + soundingOff);
+    }
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'visual-panels-stack';
+    container.appendChild(wrapper);
+
+    const relBar = document.createElement('div');
+    relBar.id = 'pitch-relation-bar';
+    relBar.className = 'text-[11px] bg-zinc-900/95 border border-zinc-700/80 rounded px-2.5 py-1 text-center leading-snug shrink-0';
+    relBar.innerHTML = '<span class="text-zinc-400">Haz clic en cualquier tecla o traste (o toca tu MIDI) para ver cómo suena en Piano y dónde se escribe en cada instrumento.</span>';
+    wrapper.appendChild(relBar);
+
+    const isLatin = state.notationSystem === 'latin';
+    const bStr = state.bassStrings || 4;
+    const bassTitle = bStr === 6
+        ? (isLatin ? '🎸 Bajo 6 Cuerdas (Si0 – Mi♭4 · Escrito +8ª en Fa)' : '🎸 Bass 6-String (B0 – E♭4 · Written +8va Bass)')
+        : (bStr === 5
+            ? (isLatin ? '🎸 Bajo 5 Cuerdas (Si0 – Si♭3 · Escrito +8ª en Fa)' : '🎸 Bass 5-String (B0 – B♭3 · Written +8va Bass)')
+            : (isLatin ? '🎸 Bajo 4 Cuerdas (Mi1 – Si♭3 · Escrito +8ª en Fa)' : '🎸 Bass 4-String (E1 – B♭3 · Written +8va Bass)'));
+    const panelMeta = {
+        piano: { title: isLatin ? '🎹 Piano — Altura Real (Si0 – Do6)' : '🎹 Piano — Concert Pitch (B0 – C6)' },
+        guitar: { title: isLatin ? '🎸 Guitarra (Mi2 – Sol5 · Escrito +8ª en Sol)' : '🎸 Guitarra (E2 – G5 · Written +8va Treble)', transpose: 0 },
+        requinto: { title: isLatin ? '🎸 Requinto Puntero (La2 – Do6 · Escrito +5ª/+4ª en Sol)' : '🎸 Requinto Puntero (A2 – C6 · Written +7st Treble)', transpose: 5 },
+        bass: { title: bassTitle }
+    };
+
+    panels.forEach(panelId => {
+        const section = document.createElement('div');
+        section.className = 'visual-panel-section';
+        if (showHeaders) {
+            const header = document.createElement('div');
+            header.className = 'text-[10px] leading-tight font-bold text-emerald-400 text-left px-2 py-0.5 bg-zinc-900/90 rounded-t border-b border-zinc-700/60 shrink-0';
+            header.textContent = panelMeta[panelId].title;
+            section.appendChild(header);
+        }
+        const mount = document.createElement('div');
+        mount.className = 'visual-panel-mount';
+        section.appendChild(mount);
+        wrapper.appendChild(section);
+
+        if (panelId === 'piano') {
+            drawPianoKeyboard(activeRealMidis, mount);
+        } else if (panelId === 'bass') {
+            drawBassFretboard(activeRealMidis, mount);
+        } else {
+            const tr = panelMeta[panelId].transpose;
+            const fretStaticNotes = activeRealMidis
+                .map(rm => getFretboardKeyForRealMidi(rm, tr))
+                .filter(Boolean);
+            drawFretboard(fretStaticNotes, mount, tr, panelId);
+        }
+    });
 }
 
-function drawFretboard(staticNotes = []) {
-    const container = ui.fretboardContainer; container.innerHTML = '';
+function drawBassFretboard(staticRealMidis = [], targetContainer = null) {
+    const container = targetContainer || ui.fretboardContainer;
+    if (!container) return;
+    const openRealMidis = getBassOpenRealMidis();
+    const NUM_FRETS = 15, NUM_STRINGS = openRealMidis.length;
+    const fretWidth = 50, stringHeight = NUM_STRINGS >= 6 ? 20 : 23, startX = 35, startY = 18;
+    const svgWidth = startX + (NUM_FRETS * fretWidth) + fretWidth / 2 + 10;
+    const svgHeight = startY + ((NUM_STRINGS - 1) * stringHeight) + 34;
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('id', 'fretboard-svg-bass');
+    svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    container.appendChild(svg);
+
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('width', '100%'); bg.setAttribute('height', '100%'); bg.setAttribute('fill', '#18181b'); svg.appendChild(bg);
+
+    const wood = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    wood.setAttribute('x', startX); wood.setAttribute('y', startY);
+    wood.setAttribute('width', NUM_FRETS * fretWidth); wood.setAttribute('height', (NUM_STRINGS - 1) * stringHeight);
+    wood.setAttribute('fill', '#4a2e1b'); wood.setAttribute('rx', '5'); svg.appendChild(wood);
+
+    [3, 5, 7, 9, 15].forEach(fret => {
+        const marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        marker.setAttribute('cx', startX + (fret * fretWidth) - fretWidth / 2);
+        marker.setAttribute('cy', startY + ((NUM_STRINGS - 1) * stringHeight) / 2);
+        marker.setAttribute('r', 4); marker.setAttribute('fill', '#a1a1aa'); marker.setAttribute('opacity', '0.5'); svg.appendChild(marker);
+    });
+    [NUM_STRINGS * 0.25, NUM_STRINGS * 0.65].forEach(posY => {
+        const m12 = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        m12.setAttribute('cx', startX + (12 * fretWidth) - fretWidth / 2);
+        m12.setAttribute('cy', startY + posY * stringHeight);
+        m12.setAttribute('r', 4); m12.setAttribute('fill', '#a1a1aa'); m12.setAttribute('opacity', '0.5'); svg.appendChild(m12);
+    });
+
+    for (let i = 0; i <= NUM_FRETS; i++) {
+        const x = startX + (i * fretWidth);
+        const fret = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        fret.setAttribute('x1', x); fret.setAttribute('y1', startY);
+        fret.setAttribute('x2', x); fret.setAttribute('y2', startY + (NUM_STRINGS - 1) * stringHeight);
+        fret.setAttribute('stroke', '#cccccc'); fret.setAttribute('stroke-width', i === 0 ? 6 : 2); svg.appendChild(fret);
+    }
+    for (let i = 0; i < NUM_STRINGS; i++) {
+        const y = startY + (i * stringHeight);
+        const str = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        str.setAttribute('x1', startX); str.setAttribute('y1', y);
+        str.setAttribute('x2', startX + NUM_FRETS * fretWidth); str.setAttribute('y2', y);
+        str.setAttribute('stroke', '#cbd5e1'); str.setAttribute('stroke-width', 1.8 + i * 0.7); svg.appendChild(str);
+    }
+
+    [3, 5, 7, 9, 12, 15].forEach(fret => {
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', startX + (fret * fretWidth) - fretWidth / 2);
+        text.setAttribute('y', svgHeight - 8);
+        text.setAttribute('fill', '#a1a1aa'); text.setAttribute('font-size', '12px'); text.setAttribute('text-anchor', 'middle');
+        text.textContent = fret; svg.appendChild(text);
+    });
+
+    const staticGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    staticGroup.setAttribute('id', 'fretboard-static-notes-bass'); svg.appendChild(staticGroup);
+
+    const staticSet = new Set(staticRealMidis);
+    const rootNoteName = notesData.keySignatures[state.keySignature].notes[0];
+    const rootMidiClass = notesData.chromaticMap[`${rootNoteName}/4`] !== undefined ? (notesData.chromaticMap[`${rootNoteName}/4`] % 12) : 0;
+
+    openRealMidis.forEach((openMidi, sIdx) => {
+        for (let fret = 0; fret <= NUM_FRETS; fret++) {
+            const realMidi = openMidi + fret;
+            if (fret > 0 && !staticSet.has(realMidi)) continue;
+            const cx = fret === 0 ? startX - 20 : startX + (fret * fretWidth) - (fretWidth / 2);
+            const cy = startY + (sIdx * stringHeight);
+            const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            g.classList.add('clickable-note');
+            g.style.cursor = 'pointer';
+            g.addEventListener('click', () => handleVisualPitchClick(realMidi));
+
+            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 9.5);
+            circle.setAttribute('fill', ((realMidi % 12) === rootMidiClass) ? '#ef4444' : '#0284c7');
+            circle.setAttribute('stroke', '#18181b'); circle.setAttribute('stroke-width', '1.5');
+            g.appendChild(circle);
+
+            const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', cx); text.setAttribute('y', cy);
+            text.textContent = getEnharmonicName(realMidi);
+            text.classList.add('static-note-text');
+            g.appendChild(text);
+            staticGroup.appendChild(g);
+        }
+    });
+
+    const highlightsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    highlightsGroup.setAttribute('id', 'fretboard-highlights-bass'); svg.appendChild(highlightsGroup);
+}
+
+function highlightBassFretboard(realMidis) {
+    const highlightsGroup = document.getElementById('fretboard-highlights-bass');
+    if (!highlightsGroup) return;
+    highlightsGroup.innerHTML = '';
+    if (!Array.isArray(realMidis) || realMidis.length === 0) return;
+
+    const openRealMidis = getBassOpenRealMidis();
+    const NUM_FRETS = 15;
+    const fretWidth = 50, stringHeight = openRealMidis.length >= 6 ? 20 : 23, startX = 35, startY = 18;
+    const targetSet = new Set(realMidis);
+
+    openRealMidis.forEach((openMidi, sIdx) => {
+        for (let fret = 0; fret <= NUM_FRETS; fret++) {
+            const m = openMidi + fret;
+            if (!targetSet.has(m)) continue;
+            const cx = fret === 0 ? startX - 20 : startX + (fret * fretWidth) - (fretWidth / 2);
+            const cy = startY + (sIdx * stringHeight);
+
+            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            circle.setAttribute('class', 'note-marker');
+            circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 10);
+            circle.setAttribute('fill', '#0ea5e9'); circle.setAttribute('stroke', '#ffffff'); circle.setAttribute('stroke-width', '1.5');
+            highlightsGroup.appendChild(circle);
+
+            const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('class', 'note-text');
+            text.setAttribute('x', cx); text.setAttribute('y', cy);
+            text.textContent = getEnharmonicName(m);
+            highlightsGroup.appendChild(text);
+        }
+    });
+}
+
+function drawFretboard(staticNotes = [], targetContainer = null, transposeOverride = null, panelId = 'main') {
+    const container = targetContainer || ui.fretboardContainer;
+    if (!targetContainer) container.innerHTML = '';
     const NUM_FRETS = 15, NUM_STRINGS = 6;
     const tuning = ['E/5', 'B/4', 'G/4', 'D/4', 'A/3', 'E/3'];
     const fretWidth = 50, stringHeight = 20, startX = 35, startY = 20;
     const svgWidth = startX + (NUM_FRETS * fretWidth) + fretWidth / 2 + 10; const svgHeight = startY + (NUM_STRINGS * stringHeight) + 30;
 
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('id', 'fretboard-svg'); svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+    svg.setAttribute('id', `fretboard-svg-${panelId}`); svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     container.appendChild(svg);
     
     const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -3190,17 +3701,19 @@ function drawFretboard(staticNotes = []) {
     }
 
     const staticNotesGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    staticNotesGroup.setAttribute('id', 'fretboard-static-notes'); svg.appendChild(staticNotesGroup);
+    staticNotesGroup.setAttribute('id', `fretboard-static-notes-${panelId}`); svg.appendChild(staticNotesGroup);
     
-    const transposeSt = state.instrumentTranspose || 0;
+    const transposeSt = transposeOverride !== null ? transposeOverride : (state.instrumentTranspose || 0);
+    const rootNoteName = notesData.keySignatures[state.keySignature].notes[0];
+    const rootMidiClass = notesData.chromaticMap[`${rootNoteName}/4`] !== undefined ? (notesData.chromaticMap[`${rootNoteName}/4`] % 12) : 0;
+
     tuning.forEach((openNote, i) => {
         const midiVal = notesData.chromaticMap[openNote] + transposeSt; const noteName = getEnharmonicName(midiVal);
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.classList.add('clickable-note'); g.dataset.note = openNote; g.addEventListener('click', handleFretboardNoteClick);
+        g.classList.add('clickable-note'); g.dataset.note = openNote; g.dataset.transpose = String(transposeSt); g.addEventListener('click', handleFretboardNoteClick);
         const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         circle.setAttribute('cx', startX - 20); circle.setAttribute('cy', startY + (i * stringHeight)); circle.setAttribute('r', 9);
-        const rootNoteName = notesData.keySignatures[state.keySignature].notes[0];
-        circle.setAttribute('fill', openNote.startsWith(rootNoteName) ? '#ef4444' : '#3b82f6');
+        circle.setAttribute('fill', ((midiVal % 12) === rootMidiClass) ? '#ef4444' : '#3b82f6');
         g.appendChild(circle);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', startX - 20); text.setAttribute('y', startY + (i * stringHeight));
@@ -3233,11 +3746,10 @@ function drawFretboard(staticNotes = []) {
         const midiVal = notesData.chromaticMap[note] + transposeSt; const noteName = getEnharmonicName(midiVal);
         const cx = startX + (fret * fretWidth) - (fretWidth / 2); const cy = startY + (string * stringHeight);
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.classList.add('clickable-note'); g.dataset.note = note; g.addEventListener('click', handleFretboardNoteClick);
+        g.classList.add('clickable-note'); g.dataset.note = note; g.dataset.transpose = String(transposeSt); g.addEventListener('click', handleFretboardNoteClick);
         const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 9);
-        const rootNoteName = notesData.keySignatures[state.keySignature].notes[0];
-        circle.setAttribute('fill', note.startsWith(rootNoteName) ? '#ef4444' : '#3b82f6');
+        circle.setAttribute('fill', ((midiVal % 12) === rootMidiClass) ? '#ef4444' : '#3b82f6');
         circle.setAttribute('stroke', '#18181b'); circle.setAttribute('stroke-width', '1.5');
         g.appendChild(circle);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -3246,13 +3758,20 @@ function drawFretboard(staticNotes = []) {
     });
 
     const highlightsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    highlightsGroup.setAttribute('id', 'fretboard-highlights'); svg.appendChild(highlightsGroup);
+    highlightsGroup.setAttribute('id', `fretboard-highlights-${panelId}`); svg.appendChild(highlightsGroup);
 }
 
-function updateFretboard(playingNotes, rootNoteName = null, showAllPositions = false) {
-    const highlightsGroup = document.getElementById('fretboard-highlights'); if (!highlightsGroup) return;
+function highlightSingleFretboard(panelId, transposeSt, realMidis, rootNoteName = null, showAllPositions = false) {
+    const highlightsGroup = document.getElementById(`fretboard-highlights-${panelId}`);
+    if (!highlightsGroup) return;
     highlightsGroup.innerHTML = '';
-    if (!Array.isArray(playingNotes) || playingNotes.length === 0) return;
+    if (!Array.isArray(realMidis) || realMidis.length === 0) return;
+
+    const playingNotes = realMidis
+        .map(rm => getFretboardKeyForRealMidi(rm, transposeSt))
+        .filter(Boolean);
+    if (playingNotes.length === 0) return;
+
     const NUM_FRETS = 15, fretWidth = 50, stringHeight = 20, startX = 35, startY = 20;
     const notePositions = new Set();
     let minF = 0, maxF = NUM_FRETS;
@@ -3260,7 +3779,7 @@ function updateFretboard(playingNotes, rootNoteName = null, showAllPositions = f
         const [f1, f2] = state.fretPosition.split('-').map(Number);
         minF = f1; maxF = f2;
     }
-    
+
     if (!showAllPositions && state.exerciseType === 'armonia' && playingNotes.length > 1) {
         const playableVoicing = findPlayableChordVoicingOnFretboard(playingNotes);
         if (playableVoicing) {
@@ -3274,17 +3793,16 @@ function updateFretboard(playingNotes, rootNoteName = null, showAllPositions = f
         });
     }
 
-    const transposeSt = state.instrumentTranspose || 0;
     notePositions.forEach((posString) => {
         const {note, string, fret} = JSON.parse(posString);
         const midiVal = notesData.chromaticMap[note] + transposeSt; const noteName = getEnharmonicName(midiVal);
         const cx = fret === 0 ? startX - 20 : startX + (fret * fretWidth) - (fretWidth / 2); const cy = startY + (string * stringHeight);
-        
+
         const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         circle.setAttribute('class', 'note-marker'); circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 9); circle.setAttribute('stroke', '#ffffff'); circle.setAttribute('stroke-width', '1.5');
 
         if (state.exerciseType === 'armonia' && rootNoteName && playingNotes.length > 1) {
-            circle.setAttribute('fill', note.split('/')[0] === rootNoteName ? '#ef4444' : '#3b82f6'); 
+            circle.setAttribute('fill', note.split('/')[0] === rootNoteName ? '#ef4444' : '#3b82f6');
         } else circle.setAttribute('fill', '#16a34a');
         highlightsGroup.appendChild(circle);
 
@@ -3292,6 +3810,25 @@ function updateFretboard(playingNotes, rootNoteName = null, showAllPositions = f
         text.setAttribute('class', 'note-text'); text.setAttribute('x', cx); text.setAttribute('y', cy); text.textContent = noteName;
         highlightsGroup.appendChild(text);
     });
+}
+
+function highlightRealMidisOnVisuals(realMidis, rootNoteName = null, showAllPositions = false) {
+    updatePitchRelationBar(realMidis);
+    updatePianoKeyboard(realMidis);
+    highlightSingleFretboard('guitar', 0, realMidis, rootNoteName, showAllPositions);
+    highlightSingleFretboard('requinto', 5, realMidis, rootNoteName, showAllPositions);
+    highlightBassFretboard(realMidis);
+    highlightSingleFretboard('main', state.instrumentTranspose || 0, realMidis, rootNoteName, showAllPositions);
+}
+
+function updateFretboard(playingNotes, rootNoteName = null, showAllPositions = false) {
+    if (!Array.isArray(playingNotes) || playingNotes.length === 0) {
+        highlightRealMidisOnVisuals([], rootNoteName, showAllPositions);
+        return;
+    }
+    const soundingOff = getInstrumentSoundingOffset();
+    const realMidis = playingNotes.map(n => noteToMidiFast(n) + soundingOff);
+    highlightRealMidisOnVisuals(realMidis, rootNoteName, showAllPositions);
 }
 
 function noteToMidiFast(noteStr) {
@@ -5400,16 +5937,16 @@ function populateAllModals() {
 }
 
 const tutorialSteps = [
-     { id: 'main-content', text: '<h2 class="text-2xl font-bold text-emerald-400">¡Bienvenido a Lectura a Primera Vista!</h2><p>Esta aplicación está diseñada para <strong>guitarristas, requintistas punteros, pianistas</strong> y músicos de cualquier instrumento.</p><p class="mt-2">Incluye <strong>Melodía</strong> y <strong>Armonía</strong> en claves de Sol, Fa (con soporte para Bajo desde 38 Hz), Do y <strong>Gran Pentagrama (Sol + Fa)</strong> para Piano.</p><p class="mt-4">¡Vamos a recorrer todas las herramientas disponibles!</p>' },
+     { id: 'main-content', text: '<h2 class="text-2xl font-bold text-emerald-400">¡Bienvenido a Lectura a Primera Vista!</h2><p>Esta aplicación está diseñada para <strong>guitarristas, requintistas punteros, bajistas (4, 5 y 6 cuerdas) y pianistas</strong>.</p><p class="mt-2">Incluye <strong>Melodía</strong> y <strong>Armonía</strong> en claves de Sol, Fa, Do y <strong>Gran Pentagrama (Sol + Fa)</strong> para Piano, mostrando siempre la relación real entre lo escrito y lo que suena.</p><p class="mt-4">¡Vamos a recorrer todas las herramientas disponibles!</p>' },
      { id: 'user-info-panel', text: '<h3><strong>2. Panel de Usuario y Progreso</strong></h3><p>Controla tu perfil, tu barra de <strong>XP</strong>, tu racha diaria y tus estadísticas:</p><ul><li class="mt-2"><strong>🏆 Logros (L):</strong> Consulta tus medallas desbloqueadas.</li><li class="mt-2"><strong>☀️ Tema (D):</strong> Alterna entre modo oscuro y claro.</li><li class="mt-2"><strong>Historial (H):</strong> Sesiones, precisión media y puntos débiles.</li><li class="mt-2"><strong>Usuario (U) y Exportar/Importar (X / I):</strong> Cambia de perfil o respalda tus datos en <code>.json</code>.</li><li class="mt-2"><strong>🔥 Mapa de Calor (B):</strong> Dominio por nota.</li></ul>' },
-     { id: 'config-toggle-bar', text: '<h3><strong>3. Instrumento, Gran Pentagrama y Notación</strong></h3><ul><li class="mt-2"><strong>⚙️ Ocultar/Mostrar Opciones (P):</strong> Colapsa los controles para centrar el pentagrama y el mástil.</li><li class="mt-2"><strong>Instrumento (Q):</strong> Elige entre <strong>🎸 Guitarra</strong> (transpositor -8ª), <strong>🎸 Requinto Puntero</strong> (+4ª justa) o <strong>🎹 Piano</strong> (altura real, no transpositor).</li><li class="mt-2"><strong>🎹 Manos (Piano):</strong> Al elegir Piano aparece el <strong>Gran Pentagrama (Sol + Fa)</strong> donde toda nota bajo Do central va en Fa, con 4 modos: <em>2 Manos Alternadas</em>, <em>2 Manos Simultáneas (MI + MD)</em>, <em>Solo Mano Derecha</em> y <em>Solo Mano Izquierda</em>.</li><li class="mt-2"><strong>Notación (Z):</strong> Americano (C D E) o Latino (Do Re Mi).</li></ul>' },
+     { id: 'config-toggle-bar', text: '<h3><strong>3. Instrumentos, Transposición Real y Notación</strong></h3><ul><li class="mt-2"><strong>⚙️ Ocultar/Mostrar Opciones (P):</strong> Colapsa los controles para centrar el pentagrama y los mástiles.</li><li class="mt-2"><strong>Instrumento (Q):</strong> Rota entre <strong>🎸 Guitarra</strong> (suena -8ª en Sol), <strong>🎸 Requinto Puntero</strong> (suena -8ª+4ª), <strong>🎸 Bajo 4/5/6 cuerdas</strong> (suena -8ª en Fa) y <strong>🎹 Piano</strong> (altura real, no transpositor).</li><li class="mt-2"><strong>🎹 Manos (Piano):</strong> Activa el <strong>Gran Pentagrama (Sol + Fa)</strong> donde toda nota bajo Do central va en Fa, con 4 modos: <em>2 Manos Alternadas</em>, <em>2 Manos Simultáneas (MI + MD)</em>, <em>Mano Derecha</em> y <em>Mano Izquierda</em>.</li><li class="mt-2"><strong>Notación (Z):</strong> Americano (C D E) o Latino (Do Re Mi).</li></ul>' },
      { id: 'exercise-type-control', text: '<h3><strong>4. Melodía Musical y Armonía</strong></h3><ul><li class="mt-2"><strong>Melodía (E):</strong> Genera contornos melódicos naturales por <strong>grupos de 4 o 5 notas</strong>, sin repetir notas consecutivas (sí intercaladas) y resolviendo en <strong>movimiento contrario</strong> tras saltos ≥ 5ª.</li><li class="mt-2"><strong>Armonía (E):</strong> Practica intervalos, tríadas, tétradas, inversiones, Drops y progresiones reales (<strong>I-IV-V-I</strong>, <strong>II-V-I</strong>, <strong>I-VI-II-V</strong>).</li></ul>' },
-     { id: 'difficulty-select', text: '<h3><strong>5. Nivel, Notas a Trabajar y Posición del Mástil</strong></h3><ul class="text-sm mt-2"><li class="mt-2"><strong>Nivel (Básico / Medio / Avanzado):</strong> Ajusta el rango automáticamente según el instrumento (Guitarra, Requinto o Piano en Sol, Fa y 2 Manos).</li><li class="mt-2"><strong>🎵 Notas a Trabajar:</strong> Selecciona libremente las notas exactas que deseas practicar (mínimo 2, con vista previa sonora y filtro automático en el mástil).</li><li class="mt-2"><strong>Posición Mástil:</strong> Limita el ejercicio a una zona del diapasón (Abierta 0-IV, Posición I, V o IX).</li></ul>' },
-     { id: 'clef-select', text: '<h3><strong>6. Claves, Ritmo, Cromatismo y Tap Tempo</strong></h3><ul><li class="mt-2"><strong>Clave (C), Armadura y Compás:</strong> Sol, Fa (rango de Bajo 38 Hz+), Do y <strong>Sol + Fa (2 Manos)</strong> en modo Piano.</li><li class="mt-2"><strong>Figuras Rítmicas y Cromatismo:</strong> Negras, blancas, corcheas, silencios y alteraciones accidentales (♯, ♭) con células musicales reales.</li><li class="mt-2"><strong>🥁 Tap Tempo:</strong> Marca el pulso con varios clics para fijar los BPM.</li></ul>' },
+     { id: 'difficulty-select', text: '<h3><strong>5. Nivel, Notas a Trabajar y Posición del Mástil</strong></h3><ul class="text-sm mt-2"><li class="mt-2"><strong>Nivel (Básico / Medio / Avanzado):</strong> Rangos pedagógicos adaptados a cada instrumento (Guitarra, Requinto, Bajo de 4/5/6 cuerdas y Piano en Sol, Fa y 2 Manos).</li><li class="mt-2"><strong>🎵 Notas a Trabajar (Y):</strong> Selecciona libremente las notas exactas que deseas practicar (mínimo 2, con vista previa sonora y filtro automático en el mástil/teclado).</li><li class="mt-2"><strong>Posición Mástil:</strong> Limita el ejercicio a una zona del diapasón (Abierta 0-IV, Posición I, V o IX).</li></ul>' },
+     { id: 'clef-select', text: '<h3><strong>6. Claves, Ritmo, Cromatismo y Tap Tempo</strong></h3><ul><li class="mt-2"><strong>Clave (C), Armadura y Compás:</strong> Sol, Fa (detección de Bajo desde 38 Hz), Do y <strong>Sol + Fa (2 Manos)</strong> en Piano.</li><li class="mt-2"><strong>Figuras Rítmicas y Cromatismo:</strong> Negras, blancas, corcheas, silencios y alteraciones accidentales (♯, ♭) con células musicales reales.</li><li class="mt-2"><strong>🥁 Tap Tempo y + / −:</strong> Marca el pulso con clics o ajusta los BPM de 5 en 5 con las teclas <code>+</code> y <code>-</code>.</li></ul>' },
      { id: 'change-beat-control', text: '<h3><strong>7. Modo Esperar Nota, Lectura Adelantada y Acelerador</strong></h3><ul><li class="mt-2"><strong>⏸️ Esperar Nota (W):</strong> Modo paso a paso sin presión de tiempo; avanza al instante al tocar la nota/acorde (o ambas manos en Piano) con Micrófono o MIDI. Pulsa <strong>🔊 Oír (O)</strong> para escuchar la referencia.</li><li class="mt-2"><strong>Adelantar Compás:</strong> Muestra el siguiente compás antes de terminar el actual.</li><li class="mt-2"><strong>🚀 Acelerador (+5 BPM):</strong> Sube 5 BPM cada 2 compases perfectos.</li></ul>' },
-     { id: 'visual-aids-container', text: '<h3><strong>8. Micrófono, Grabación y MIDI con Audio Integrado</strong></h3><ul><li class="mt-2"><strong>Micrófono (R) y 🎙️ Grabación:</strong> Panel de calibración de ruido 2s, sensibilidad, latencia y cancelar eco. Al terminar cada práctica puedes escuchar tu <strong>grabación amplificada</strong> (compatible con PC, Android e iPad).</li><li class="mt-2 text-purple-300"><strong>MIDI (J) + 🔊 Audio MIDI:</strong> Sintetizador polifónico integrado (con velocidad y pedal sustain) para controladores sin sonido propio. Antes de iniciar muestra en vivo en el pentagrama (a 2 manos en Piano) y alumbra el mástil de Guitarra/Requinto.</li><li class="mt-2"><strong>Marcas:</strong> <span class="text-emerald-400">Verde</span> = correcto, <span class="text-amber-400">⏱ Tarde/Pronto</span>, <span class="text-red-400">✕ [Nota]</span> = equivocada, <span class="text-red-400">⏱ Tiempo</span>.</li></ul>' },
-     { id: 'audio-controls-container', text: '<h3><strong>9. Controles de Audio y Afinador</strong></h3><ul><li class="mt-2"><strong>Metrónomo (K):</strong> Clic Clásico, Batería (Groove) o Voz (ES/EN).</li><li class="mt-2"><strong>Timbre y Volúmenes:</strong> 🎸 Guitarra o 🎹 Sintetizador (respetando la altura real o transposición del instrumento elegido).</li><li class="mt-2"><strong>Afinador (T):</strong> Muestra la guía de cuerdas de Guitarra, Requinto o referencia de Piano (Do4 / La4).</li></ul>' },
-     { id: 'startStopButton', text: '<h3><strong>10. Modos de Juego y Resumen de Atajos</strong></h3><p>Reta tus habilidades con <strong>⭐ Reto Diario</strong>, <strong>🔥 Supervivencia</strong>, <strong>🎯 Atacar Debilidades</strong> y <strong>🎓 Modo Carrera</strong>.</p><p class="mt-2"><strong>Espacio o Clic en Pentagrama:</strong> 1 toque Inicia/Pausa, 2 toques Detiene. <strong>Enter/Espacio/Esc</strong> cierran Afinador, Tutorial o Resultados.</p><ul class="grid grid-cols-2 sm:grid-cols-3 gap-x-2 text-xs mt-2"><li><strong>Q:</strong> Guit/Req/Piano</li><li><strong>Z:</strong> Americano/Latino</li><li><strong>P:</strong> Mostrar/Ocultar Opc.</li><li><strong>W:</strong> Esperar Nota</li><li><strong>O:</strong> Oír Referencia</li><li><strong>R:</strong> Micrófono</li><li><strong>J:</strong> MIDI</li><li><strong>T:</strong> Afinador</li><li><strong>E:</strong> Melodía/Armonía</li><li><strong>C:</strong> Cambiar Clave</li><li><strong>N:</strong> Nombres</li><li><strong>G:</strong> Guía Visual</li><li><strong>M:</strong> Mástil</li><li><strong>A:</strong> ♯ / ♭</li><li><strong>S:</strong> Sonido</li><li><strong>K:</strong> Metrónomo</li><li><strong>F:</strong> Pantalla Comp.</li><li><strong>V:</strong> Ocultar Info</li><li><strong>H / L / B:</strong> Hist/Logros/Calor</li><li><strong>D:</strong> Tema Claro/Osc.</li><li><strong>U / X / I:</strong> User/Exp/Imp</li><li><strong>?:</strong> Tutorial</li></ul>' }
+     { id: 'visual-aids-container', text: '<h3><strong>8. Comparador Visual, Micrófono, Grabación y MIDI</strong></h3><ul><li class="mt-2"><strong>Mástil / Piano (M) y Comparador (1–4):</strong> Marca libremente uno o varios instrumentos (<strong>🎹 Piano Si0–Do6</strong>, <strong>🎸 Guitarra</strong>, <strong>🎸 Requinto</strong>, <strong>🎸 Bajo 4/5/6c</strong>) para ver en vivo dónde suena y cómo se escribe cada nota en todos a la vez.</li><li class="mt-2"><strong>Micrófono (R) y 🎙️ Grabación:</strong> Calibración de ruido 2s, sensibilidad, latencia y grabación amplificada al finalizar (PC, Android e iPad).</li><li class="mt-2 text-purple-300"><strong>MIDI (J) + 🔊 Audio MIDI:</strong> Sintetizador polifónico integrado (velocidad y sustain) para controladores sin sonido propio con vista previa en vivo en pentagrama y mástiles.</li></ul>' },
+     { id: 'audio-controls-container', text: '<h3><strong>9. Controles de Audio y Afinador</strong></h3><ul><li class="mt-2"><strong>Metrónomo (K):</strong> Clic Clásico, Batería (Groove) o Voz (ES/EN).</li><li class="mt-2"><strong>Timbre y Volúmenes:</strong> 🎸 Guitarra o 🎹 Sintetizador (respetando la altura real o transposición exacta del instrumento).</li><li class="mt-2"><strong>Afinador (T):</strong> Muestra la guía de cuerdas de Guitarra, Requinto, Bajo (4/5/6 cuerdas) o referencia de Piano (Do4 / La4).</li></ul>' },
+     { id: 'startStopButton', text: '<h3><strong>10. Modos de Juego y Resumen de Atajos</strong></h3><p>Reta tus habilidades con <strong>⭐ Reto Diario</strong>, <strong>🔥 Supervivencia</strong>, <strong>🎯 Atacar Debilidades</strong> y <strong>🎓 Modo Carrera</strong>.</p><p class="mt-2"><strong>Espacio o Clic en Pentagrama:</strong> 1 toque Inicia/Pausa, 2 toques Detiene. <strong>Esc</strong> cierra cualquier ventana.</p><ul class="grid grid-cols-2 sm:grid-cols-3 gap-x-2 text-xs mt-2"><li><strong>Q:</strong> Guit/Req/Bajo/Piano</li><li><strong>Z:</strong> Americano/Latino</li><li><strong>P:</strong> Mostrar/Ocultar Opc.</li><li><strong>M:</strong> Mástil / Piano</li><li><strong>1 / 2 / 3 / 4:</strong> Piano/Guit/Req/Bajo</li><li><strong>Y:</strong> Notas a Trabajar</li><li><strong>+ / −:</strong> Subir/Bajar BPM</li><li><strong>W:</strong> Esperar Nota</li><li><strong>O:</strong> Oír Referencia</li><li><strong>R:</strong> Micrófono</li><li><strong>J:</strong> MIDI</li><li><strong>T:</strong> Afinador</li><li><strong>E:</strong> Melodía/Armonía</li><li><strong>C:</strong> Cambiar Clave</li><li><strong>N:</strong> Nombres</li><li><strong>G:</strong> Guía Visual</li><li><strong>A:</strong> ♯ / ♭</li><li><strong>S:</strong> Sonido</li><li><strong>K:</strong> Metrónomo</li><li><strong>F:</strong> Pantalla Comp.</li><li><strong>V:</strong> Ocultar Info</li><li><strong>H / L / B:</strong> Hist/Logros/Calor</li><li><strong>D:</strong> Tema Claro/Osc.</li><li><strong>U / X / I:</strong> User/Exp/Imp</li><li><strong>?:</strong> Tutorial</li></ul>' }
 ];
 let currentTutorialStep = 0;
 function showTutorial() {
@@ -5637,17 +6174,26 @@ function attachEventListeners() {
         ui.instrumentSelect.addEventListener('change', (e) => {
             state.instrumentType = e.target.value;
             if (ui.synthTypeSelect) {
-                const targetSynth = state.instrumentType === 'piano' ? 'classic' : 'guitar';
+                const targetSynth = (state.instrumentType === 'piano' || state.instrumentType === 'bass') ? 'classic' : 'guitar';
                 ui.synthTypeSelect.value = targetSynth;
                 state.synthType = targetSynth;
+            }
+            if (state.instrumentType === 'bass' && ui.clefSelect) {
+                ui.clefSelect.value = 'F';
+                updateMicFilterForClef();
+            } else if ((state.instrumentType === 'guitar' || state.instrumentType === 'requinto') && ui.clefSelect && ui.clefSelect.value === 'F') {
+                ui.clefSelect.value = 'G';
+                updateMicFilterForClef();
             }
             updateInstrumentSettings();
             if (state.exerciseStarted) stopExercise(false);
             const msg = state.instrumentType === 'piano'
-                ? 'Modo Piano / Altura Real activo (no transpositor: suena exactamente como está escrito).'
-                : (state.instrumentType === 'requinto'
-                    ? 'Modo Requinto Puntero activo (transpositor -8ª + 4ª justa: sonido y mic ajustados).'
-                    : 'Modo Guitarra Estándar activo (transpositor -8ª en clave de Sol: E-A-D-G-B-E).');
+                ? 'Modo Piano activo (altura real, no transpositor + Gran Pentagrama).'
+                : (state.instrumentType === 'bass'
+                    ? 'Modo Bajo 4 cuerdas activo (Clave de Fa, suena 1 octava abajo: E1-A1-D2-G2).'
+                    : (state.instrumentType === 'requinto'
+                        ? 'Modo Requinto Puntero activo (suena -8ª + 4ª justa respecto a lo escrito).'
+                        : 'Modo Guitarra Estándar activo (suena -8ª en Clave de Sol: E2-A2-D3-G3-B3-E4).'));
             showTemporaryMessage(msg, false);
         });
     }
@@ -5738,14 +6284,50 @@ function attachEventListeners() {
         renderStave(state.exerciseStarted ? state.currentDisplayedContent : state.manualNotesToDisplay); 
     });
     ui.showGuideToggle.addEventListener('change', () => { state.showGuide = ui.showGuideToggle.checked; if (!state.exerciseStarted && ui.guideLine) ui.guideLine.style.display = 'none'; });
+    if (ui.bassStringsSelect) {
+        ui.bassStringsSelect.addEventListener('change', (e) => {
+            state.bassStrings = parseInt(e.target.value, 10) || 4;
+            updateInstrumentSettings();
+            if (state.exerciseStarted) stopExercise(false);
+            if (state.showFretboard) {
+                drawFretboardWithCurrentSettings();
+                if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
+            }
+        });
+    }
     ui.showFretboardToggle.addEventListener('change', (e) => {
         state.showFretboard = e.target.checked;
         ui.fretboardContainer.classList.toggle('hidden', !state.showFretboard);
         ui.enharmonicControlContainer.classList.toggle('hidden', !state.showFretboard);
+        if (ui.visualInstrumentContainer) {
+            ui.visualInstrumentContainer.classList.toggle('hidden', !state.showFretboard);
+        }
+        updateBassStringsControlVisibility();
         if (state.showFretboard) {
+            syncVisualPanelCheckboxes();
             drawFretboardWithCurrentSettings();
             if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
         }
+    });
+    document.querySelectorAll('.visual-panel-checkbox').forEach(cb => {
+        cb.addEventListener('change', () => {
+            const panel = cb.dataset.visualPanel;
+            if (cb.checked) {
+                state.selectedVisualPanels.add(panel);
+            } else {
+                if (state.selectedVisualPanels.size <= 1) {
+                    cb.checked = true;
+                    return;
+                }
+                state.selectedVisualPanels.delete(panel);
+            }
+            state.visualPanelsCustomized = true;
+            updateBassStringsControlVisibility();
+            if (state.showFretboard) {
+                drawFretboardWithCurrentSettings();
+                if (state.midiEnabled && !state.exerciseStarted) updateMidiLivePreview();
+            }
+        });
     });
     ui.enableSoundToggle.addEventListener('change', (e) => { state.soundEnabled = e.target.checked; updateHeadphonesWarning(); });
     ui.enableMetronome.addEventListener('change', (e) => { state.metronomeEnabled = e.target.checked; updateHeadphonesWarning(); });
@@ -5905,6 +6487,10 @@ function attachEventListeners() {
             }
         }
 
+        if (ui.customNotesModal && !ui.customNotesModal.classList.contains('hidden')) {
+            if (key === 'escape') { e.preventDefault(); ui.customNotesModal.classList.add('hidden'); return; }
+        }
+
         if (!ui.tutorialModal.classList.contains('hidden')) {
             if (key === 'escape') { e.preventDefault(); hideTutorial(); return; }
             if (key === 'arrowright') { e.preventDefault(); nextTutorialStep(); return; }
@@ -5944,22 +6530,9 @@ function attachEventListeners() {
         else if (key === 'i') { e.preventDefault(); ui.importBtn.click(); }
         else if (key === 'v') { e.preventDefault(); toggleDisplayInfo(); }
         else if (key === 'q') {
-            if (ui.pianoHandsSelect) {
-        ui.pianoHandsSelect.addEventListener('change', (e) => {
-            state.pianoHandsMode = e.target.value;
-            if (ui.clefSelect) {
-                if (state.pianoHandsMode === 'rh') ui.clefSelect.value = 'G';
-                else if (state.pianoHandsMode === 'lh') ui.clefSelect.value = 'F';
-                else ui.clefSelect.value = 'GF';
-            }
-            if (state.exerciseStarted) stopExercise(false);
-            updateCustomNotesButtonLabel();
-            renderStave(state.manualNotesToDisplay);
-        });
-    }
-    if (ui.instrumentSelect) {
+            if (ui.instrumentSelect) {
                 e.preventDefault();
-                const order = ['guitar', 'requinto', 'piano'];
+                const order = ['guitar', 'requinto', 'bass', 'piano'];
                 const nextIdx = (order.indexOf(ui.instrumentSelect.value) + 1) % order.length;
                 ui.instrumentSelect.value = order[nextIdx];
                 ui.instrumentSelect.dispatchEvent(new Event('change'));
@@ -5984,6 +6557,26 @@ function attachEventListeners() {
         } else if (key === 'p') {
             e.preventDefault();
             setConfigPanelCollapsed(!state.configPanelCollapsed);
+        } else if (key === 'y') {
+            if (state.exerciseType === 'melodia' && ui.customNotesBtn) {
+                e.preventDefault();
+                openCustomNotesModal();
+            }
+        } else if (key === '+' || key === '=') {
+            e.preventDefault();
+            const cur = parseInt(ui.tempoInput.value, 10) || 60;
+            ui.tempoInput.value = Math.min(240, cur + 5);
+            updateConfigSummaryPill();
+        } else if (key === '-' || key === '_') {
+            e.preventDefault();
+            const cur = parseInt(ui.tempoInput.value, 10) || 60;
+            ui.tempoInput.value = Math.max(20, cur - 5);
+            updateConfigSummaryPill();
+        } else if (['1', '2', '3', '4'].includes(key) && state.showFretboard) {
+            e.preventDefault();
+            const map = { '1': 'piano', '2': 'guitar', '3': 'requinto', '4': 'bass' };
+            const cb = document.querySelector(`.visual-panel-checkbox[data-visual-panel="${map[key]}"]`);
+            if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); }
         }
         else if (key === '?') { e.preventDefault(); if(ui.tutorialModal.classList.contains('hidden')) showTutorial(); else hideTutorial(); }
     });
@@ -6045,6 +6638,10 @@ function updateHarmonyControlsVisibility() {
     ui.keySigContainer.classList.toggle('hidden', isHarmony);
     if (ui.rhythmOptionsContainer) ui.rhythmOptionsContainer.classList.toggle('hidden', isHarmony);
     if (ui.noteGroupContainer) ui.noteGroupContainer.classList.toggle('hidden', isHarmony);
+    const fretboardLabel = document.querySelector('label[for="show-fretboard"]');
+    if (fretboardLabel) {
+        fretboardLabel.textContent = state.instrumentType === 'piano' ? '🎹 Teclado:' : 'Mástil:';
+    }
     const optClefGrand = document.getElementById('opt-clef-grand');
     const allowGrandClef = state.instrumentType === 'piano' && !isHarmony;
     if (ui.pianoHandsContainer) {
@@ -6092,9 +6689,7 @@ function updateHarmonyControlsVisibility() {
     if (is3or4VoiceHarmony && ui.clefSelect.value !== 'G') ui.clefSelect.value = 'G';
     
     if (isQuad && ui.difficultySelect.value === 'basico') { ui.difficultySelect.value = 'medium'; ui.difficultySelect.dispatchEvent(new Event('change')); }
-    const isGClef = ui.clefSelect.value === 'G';
-    ui.fretboardControlContainer.classList.toggle('hidden', !isGClef);
-    if (!isGClef && state.showFretboard) { ui.showFretboardToggle.checked = false; ui.showFretboardToggle.dispatchEvent(new Event('change')); }
+    ui.fretboardControlContainer.classList.remove('hidden');
 }
 
 function updateDropVoicingOptions() {
