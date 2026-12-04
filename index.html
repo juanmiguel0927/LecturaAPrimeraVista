@@ -11,7 +11,7 @@
     <meta name="description" content="Aplicación interactiva de lectura a primera vista para guitarra y otros instrumentos.">
     <meta name="theme-color" content="#10b981">
     <link rel="icon" type="image/jpeg" href="ICO.jpg">
-    <link rel="stylesheet" href="styles.css?v=20261124">
+    <link rel="stylesheet" href="styles.css?v=20261204">
     <style>
         /* Estilos críticos inline del splash para evitar parpadeo sin estilo mientras carga styles.css en GitHub Pages */
         #web-splash-screen{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;background:linear-gradient(180deg,#0B1120 0%,#111827 50%,#06281E 100%);transition:opacity .5s ease-out,visibility .5s ease-out}
@@ -29,12 +29,12 @@
             <img src="ICO.jpg" alt="Lectura a primera vista" class="web-splash-icon" />
         </div>
         <h1 class="web-splash-title">Lectura a primera vista</h1>
-        <p class="web-splash-subtitle">Guitarra • Requinto Puntero • Armonía</p>
+        <p class="web-splash-subtitle">Guitarra • Requinto Puntero • Bajo • Piano • Armonía</p>
         <div class="web-splash-progress-track">
             <div class="web-splash-progress-fill"></div>
         </div>
+        <p class="web-splash-author" style="margin-top: 1rem;">Por Juan Miguel Rios Redondo</p>
         <div class="web-splash-spacer"></div>
-        <p class="web-splash-author">Por Juan Miguel Rios Redondo</p>
     </div>
 
     <!-- Welcome Modal -->
@@ -276,9 +276,19 @@
                 <select id="instrument-select" class="p-2 w-full rounded-lg bg-zinc-700 text-white border border-zinc-600 focus:outline-none focus:ring-2 focus:ring-emerald-500">
                     <option value="guitar" selected>🎸 Guitarra (E-A-D-G-B-E)</option>
                     <option value="requinto">🎸 Requinto Puntero (A-D-G-C-E-A)</option>
+                    <option value="bass">🎸 Bajo</option>
                     <option value="piano">🎹 Piano</option>
                 </select>
-                <span class="tooltiptext">Guitarra (-8ª), Requinto (+5 st) o Piano en altura real sin transposición (Atajo: Q)</span>
+                <span class="tooltiptext">Guitarra (-8ª), Requinto (-8ª+4ª), Bajo 4/5/6 cuerdas (-8ª en Fa) o Piano en altura real (Atajo: Q)</span>
+            </div>
+            <div id="bass-strings-container" class="control-item tooltip hidden">
+                <label for="bass-strings-select" class="text-sky-400 font-bold whitespace-nowrap">🎸 Cuerdas Bajo:</label>
+                <select id="bass-strings-select" class="p-2 w-full rounded-lg bg-zinc-700 text-white border border-sky-500/70 focus:outline-none focus:ring-2 focus:ring-sky-500">
+                    <option value="4" selected>4 Cuerdas (E–A–D–G)</option>
+                    <option value="5">5 Cuerdas (B–E–A–D–G)</option>
+                    <option value="6">6 Cuerdas (B–E–A–D–G–C)</option>
+                </select>
+                <span class="tooltiptext">Elige afinación de Bajo de 4, 5 o 6 cuerdas</span>
             </div>
 
             <div class="control-item tooltip">
@@ -435,9 +445,27 @@
              <div id="visual-aids-container" class="control-item flex-col items-start gap-4">
                 <div class="flex flex-row items-center flex-wrap gap-4 w-full">
                     <div id="fretboard-control-container" class="flex items-center gap-2 tooltip">
-                        <label for="show-fretboard" class="text-zinc-300 whitespace-nowrap font-medium">Mástil:</label>
+                        <label for="show-fretboard" class="text-zinc-300 whitespace-nowrap font-medium">Mástil / Piano:</label>
                         <input type="checkbox" id="show-fretboard" class="w-5 h-5 rounded bg-zinc-700 text-emerald-500 border-zinc-600 focus:ring-emerald-500 focus:ring-2 cursor-pointer"/>
-                        <span class="tooltiptext">Atajo: M</span>
+                        <span class="tooltiptext">Ver Mástil / Teclado (Atajo: M)</span>
+                    </div>
+                    <div id="visual-instrument-container" class="hidden flex flex-wrap items-center gap-1.5">
+                        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800 border border-zinc-600 text-xs text-zinc-200 cursor-pointer hover:border-emerald-400">
+                            <input type="checkbox" class="visual-panel-checkbox w-3.5 h-3.5 accent-emerald-500" data-visual-panel="piano">
+                            <span>🎹 Piano</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800 border border-zinc-600 text-xs text-zinc-200 cursor-pointer hover:border-emerald-400">
+                            <input type="checkbox" class="visual-panel-checkbox w-3.5 h-3.5 accent-emerald-500" data-visual-panel="guitar" checked>
+                            <span>🎸 Guitarra</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800 border border-zinc-600 text-xs text-zinc-200 cursor-pointer hover:border-emerald-400">
+                            <input type="checkbox" class="visual-panel-checkbox w-3.5 h-3.5 accent-emerald-500" data-visual-panel="requinto">
+                            <span>🎸 Requinto</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800 border border-zinc-600 text-xs text-zinc-200 cursor-pointer hover:border-emerald-400">
+                            <input type="checkbox" class="visual-panel-checkbox w-3.5 h-3.5 accent-emerald-500" data-visual-panel="bass">
+                            <span>🎸 Bajo</span>
+                        </label>
                     </div>
                     <div class="flex items-center gap-2 tooltip" id="sound-control-container">
                         <label for="enable-sound" class="text-zinc-300 whitespace-nowrap font-medium">Sonido:</label>
@@ -941,7 +969,7 @@
 
     <div id="tutorial-highlight-overlay" class="tutorial-highlight-overlay hidden"></div>
     
-    <script src="script.js?v=20261203" defer></script>
+    <script src="script.js?v=20261206" defer></script>
 </body>
 </html>
 
