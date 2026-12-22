@@ -152,6 +152,15 @@ input[type="radio"]:checked + .radio-label { background-color: #374151; color: #
     min-height: 0;
     gap: 0.25rem;
 }
+#main-display-area:-webkit-full-screen #visual-options-toolbar,
+#main-display-area:fullscreen #visual-options-toolbar,
+#main-display-area.app-fullscreen-mode #visual-options-toolbar,
+#main-display-area:-webkit-full-screen #pitch-relation-bar,
+#main-display-area:fullscreen #pitch-relation-bar,
+#main-display-area.app-fullscreen-mode #pitch-relation-bar {
+    padding: 0.2rem 0.5rem;
+    font-size: 10px;
+}
 #main-display-area:-webkit-full-screen .visual-panel-section,
 #main-display-area:fullscreen .visual-panel-section,
 #main-display-area.app-fullscreen-mode .visual-panel-section {
@@ -300,6 +309,11 @@ body.light-mode .text-zinc-300, body.light-mode .text-zinc-400, body.light-mode 
 body.light-mode .text-white { color: #111827; }
 body.light-mode .border-zinc-600 { border-color: #d1d5db; }
 body.light-mode #fretboard-container { background-color: #e5e7eb; }
+body.light-mode #visual-options-toolbar,
+body.light-mode #pitch-relation-bar { background-color: #f8fafc; border-color: #cbd5e1; color: #1f2937; }
+body.light-mode #visual-options-toolbar label { background-color: #e2e8f0; border-color: #cbd5e1; color: #1f2937; }
+body.light-mode #visual-notation-toggle { background-color: #e2e8f0; border-color: #cbd5e1; }
+body.light-mode #visual-notation-toggle button:not(.bg-emerald-600) { color: #334155; }
 body.light-mode input[type="radio"]:not(:checked) + .radio-label { background-color: #d1d5db; color: #4b5563; }
 
 .achievement-card { transition: all 0.3s ease; }

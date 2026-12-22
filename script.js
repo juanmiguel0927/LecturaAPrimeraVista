@@ -163,6 +163,7 @@ function initializeAppState() {
         activeCampaignStage: null, currentRenderKey: null, pitchHistory: [],
         micDeviceId: '', micSensitivity: 1.2, micToleranceCents: 40, micLatencyMs: 0, micEchoCancel: false,
         instrumentType: 'guitar', instrumentTranspose: 0, bassStrings: 4, pianoHandsMode: 'alternate', selectedVisualPanels: new Set(['guitar']), visualPanelsCustomized: false, notationSystem: 'american',
+        fretboardChromatic: false, visualMultiNoteMode: false, selectedVisualMidis: new Set(),
         isCalibratingMic: false, micMonitorRafId: null, micPanelCollapsed: false, configPanelCollapsed: false,
         waitStepMeasure: 0, waitStepIndex: 0, waitStepHitMs: 0, waitStepCooldownUntil: 0,
         waitStepMuteUntil: 0, waitStepNeedsFreshAttack: false,
@@ -3202,28 +3203,76 @@ function formatMidiWithOctave(midiVal) {
 
 function updatePitchRelationBar(realMidis) {
     const bar = document.getElementById('pitch-relation-bar');
+    const playChordBtn = document.getElementById('visual-play-chord-btn');
+    const clearBtn = document.getElementById('visual-clear-notes-btn');
+    const selectedCount = state.selectedVisualMidis ? state.selectedVisualMidis.size : 0;
+    if (playChordBtn) playChordBtn.classList.toggle('hidden', selectedCount < 2);
+    if (clearBtn) clearBtn.classList.toggle('hidden', selectedCount === 0);
+
     if (!bar) return;
     if (!Array.isArray(realMidis) || realMidis.length === 0) {
-        bar.innerHTML = '<span class="text-zinc-400">Haz clic en cualquier tecla o traste (o toca tu MIDI) para ver cómo suena en Piano y dónde se escribe en cada instrumento.</span>';
+        const hint = state.visualMultiNoteMode
+            ? 'Modo varias notas activo: haz clic en varias teclas o trastes para ver acordes/intervalos a la vez.'
+            : 'Haz clic en cualquier tecla o traste (o toca tu MIDI) para ver cómo suena en Piano y dónde se escribe en cada instrumento.';
+        bar.innerHTML = `<span class="text-zinc-400">${hint}</span>`;
         return;
     }
-    const m = realMidis[0];
     const pianoTxt = realMidis.map(formatMidiWithOctave).join(', ');
     const parts = [];
-    if (m >= 40 && m <= 79) {
-        parts.push(`<span class="text-amber-300">Guitarra: <strong>${formatMidiWithOctave(m + 12)}</strong> (Sol)</span>`);
+    const guitarNotes = realMidis.filter(m => m >= 40 && m <= 79).map(m => formatMidiWithOctave(m + 12));
+    if (guitarNotes.length > 0) {
+        parts.push(`<span class="text-amber-300">Guitarra: <strong>${guitarNotes.join(', ')}</strong> (Sol)</span>`);
     }
-    if (m >= 45 && m <= 84) {
-        parts.push(`<span class="text-purple-300">Requinto: <strong>${formatMidiWithOctave(m + 7)}</strong> (Sol)</span>`);
+    const requintoNotes = realMidis.filter(m => m >= 45 && m <= 84).map(m => formatMidiWithOctave(m + 7));
+    if (requintoNotes.length > 0) {
+        parts.push(`<span class="text-purple-300">Requinto: <strong>${requintoNotes.join(', ')}</strong> (Sol)</span>`);
     }
     const bStr = state.bassStrings || 4;
     const bassMin = bStr >= 5 ? 23 : 28;
     const bassMax = bStr === 6 ? 63 : 58;
-    if (m >= bassMin && m <= bassMax) {
-        parts.push(`<span class="text-sky-300">Bajo ${bStr}c: <strong>${formatMidiWithOctave(m + 12)}</strong> (Fa)</span>`);
+    const bassNotes = realMidis.filter(m => m >= bassMin && m <= bassMax).map(m => formatMidiWithOctave(m + 12));
+    if (bassNotes.length > 0) {
+        parts.push(`<span class="text-sky-300">Bajo ${bStr}c: <strong>${bassNotes.join(', ')}</strong> (Fa)</span>`);
     }
     const writtenInfo = parts.length > 0 ? parts.join(' · ') : '<span class="text-zinc-400">Solo rango de Piano</span>';
     bar.innerHTML = `<span class="text-emerald-400 font-bold">🔊 Suena real (Piano): ${pianoTxt}</span> <span class="text-zinc-500 mx-1">|</span> <span class="text-zinc-300">✍️ Escrito →</span> ${writtenInfo}`;
+}
+
+function applySelectedVisualMidisToUI() {
+    const sortedMidis = Array.from(state.selectedVisualMidis || []).sort((a, b) => a - b);
+    state.isMidiPreview = false;
+    if (sortedMidis.length === 0) {
+        state.manualNotesToDisplay = null;
+        if (!state.exerciseStarted) renderStave();
+        highlightRealMidisOnVisuals([], null, true);
+        return;
+    }
+    const soundingOff = getInstrumentSoundingOffset();
+    const staffNotes = sortedMidis.map(m => midiToNoteString(m - soundingOff));
+    state.manualNotesToDisplay = staffNotes.length === 1 ? [staffNotes[0]] : [staffNotes];
+    renderStave(state.manualNotesToDisplay);
+    highlightRealMidisOnVisuals(sortedMidis, null, true);
+}
+
+async function playSelectedVisualChord() {
+    if (!state.selectedVisualMidis || state.selectedVisualMidis.size === 0) return;
+    const sortedMidis = Array.from(state.selectedVisualMidis).sort((a, b) => a - b);
+    const soundingOff = getInstrumentSoundingOffset();
+    try {
+        await initAudioEngine();
+        const baseTime = audio.context.currentTime;
+        sortedMidis.forEach((rm, idx) => {
+            const staffNote = midiToNoteString(rm - soundingOff);
+            playNoteSound(staffNote, baseTime + idx * 0.02, 1.0);
+        });
+    } catch (e) {
+        console.error("Error playing selected chord:", e);
+    }
+}
+
+function clearSelectedVisualNotes() {
+    if (state.selectedVisualMidis) state.selectedVisualMidis.clear();
+    applySelectedVisualMidisToUI();
 }
 
 function getFretboardKeyForRealMidi(realMidi, transposeSt = 0) {
@@ -3236,18 +3285,33 @@ function getFretboardKeyForRealMidi(realMidi, transposeSt = 0) {
 
 async function handleVisualPitchClick(realMidi) {
     if (state.exerciseStarted || isNaN(realMidi)) return;
-    const staffMidi = realMidi - getInstrumentSoundingOffset();
-    const staffNote = midiToNoteString(staffMidi);
-    try {
-        await initAudioEngine();
-        playNoteSound(staffNote, audio.context.currentTime, 0.7);
-    } catch (e) {
-        console.error("Error playing visual note sound:", e);
+    if (!state.selectedVisualMidis) state.selectedVisualMidis = new Set();
+
+    let shouldPlay = true;
+    if (state.visualMultiNoteMode) {
+        if (state.selectedVisualMidis.has(realMidi)) {
+            state.selectedVisualMidis.delete(realMidi);
+            shouldPlay = false;
+        } else {
+            state.selectedVisualMidis.add(realMidi);
+        }
+    } else {
+        state.selectedVisualMidis.clear();
+        state.selectedVisualMidis.add(realMidi);
     }
-    state.isMidiPreview = false;
-    state.manualNotesToDisplay = [staffNote];
-    renderStave(state.manualNotesToDisplay);
-    highlightRealMidisOnVisuals([realMidi], null, true);
+
+    if (shouldPlay) {
+        const staffMidi = realMidi - getInstrumentSoundingOffset();
+        const staffNote = midiToNoteString(staffMidi);
+        try {
+            await initAudioEngine();
+            playNoteSound(staffNote, audio.context.currentTime, 0.7);
+        } catch (e) {
+            console.error("Error playing visual note sound:", e);
+        }
+    }
+
+    applySelectedVisualMidisToUI();
 }
 
 async function handleFretboardNoteClick(event) {
@@ -3326,6 +3390,7 @@ function drawPianoKeyboard(staticRealMidis = [], targetContainer = null) {
     const tonicMidiClass = notesData.chromaticMap[`${tonicName}/4`] !== undefined
         ? (notesData.chromaticMap[`${tonicName}/4`] % 12)
         : 0;
+    const isLatin = state.notationSystem === 'latin';
 
     whiteKeys.forEach(({ midi, idx }) => {
         const x = padX + idx * whiteW;
@@ -3351,27 +3416,29 @@ function drawPianoKeyboard(staticRealMidis = [], targetContainer = null) {
         if (staticMidiSet.has(midi)) {
             const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             dot.setAttribute('cx', x + (whiteW - 1) / 2);
-            dot.setAttribute('cy', padTop + whiteH - 24);
+            dot.setAttribute('cy', padTop + whiteH - 25);
             dot.setAttribute('r', 3.5);
             dot.setAttribute('fill', (midi % 12) === tonicMidiClass ? '#ef4444' : '#3b82f6');
-            dot.setAttribute('opacity', '0.75');
+            dot.setAttribute('opacity', '0.78');
             g.appendChild(dot);
         }
 
-        if (midi % 12 === 0) {
-            const oct = Math.floor(midi / 12) - 1;
-            const cLabel = state.notationSystem === 'latin' ? `Do${oct}` : `C${oct}`;
-            const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-            txt.setAttribute('x', x + (whiteW - 1) / 2);
-            txt.setAttribute('y', padTop + whiteH - 7);
-            txt.setAttribute('text-anchor', 'middle');
-            txt.setAttribute('font-size', midi === 60 ? '10px' : '9px');
-            txt.setAttribute('font-weight', midi === 60 ? 'bold' : '600');
-            txt.setAttribute('fill', midi === 60 ? '#059669' : '#64748b');
-            txt.setAttribute('pointer-events', 'none');
-            txt.textContent = cLabel;
-            g.appendChild(txt);
-        }
+        const isC = (midi % 12 === 0);
+        const oct = Math.floor(midi / 12) - 1;
+        const labelText = isC ? `${getEnharmonicName(midi)}${oct}` : getEnharmonicName(midi);
+        const defaultFill = midi === 60 ? '#059669' : (isC ? '#334155' : '#64748b');
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('class', 'piano-key-label');
+        txt.dataset.defaultFill = defaultFill;
+        txt.setAttribute('x', x + (whiteW - 1) / 2);
+        txt.setAttribute('y', padTop + whiteH - 7);
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('font-size', isC ? (isLatin ? '8px' : '9.5px') : (isLatin ? '7.5px' : '8.5px'));
+        txt.setAttribute('font-weight', isC ? 'bold' : '600');
+        txt.setAttribute('fill', defaultFill);
+        txt.setAttribute('pointer-events', 'none');
+        txt.textContent = labelText;
+        g.appendChild(txt);
 
         svg.appendChild(g);
     });
@@ -3400,11 +3467,24 @@ function drawPianoKeyboard(staticRealMidis = [], targetContainer = null) {
         if (staticMidiSet.has(midi)) {
             const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             dot.setAttribute('cx', x + blackW / 2);
-            dot.setAttribute('cy', padTop + blackH - 12);
+            dot.setAttribute('cy', padTop + blackH - 22);
             dot.setAttribute('r', 3);
             dot.setAttribute('fill', (midi % 12) === tonicMidiClass ? '#ef4444' : '#60a5fa');
             g.appendChild(dot);
         }
+
+        const bTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        bTxt.setAttribute('class', 'piano-key-label');
+        bTxt.dataset.defaultFill = '#e2e8f0';
+        bTxt.setAttribute('x', x + blackW / 2);
+        bTxt.setAttribute('y', padTop + blackH - 7);
+        bTxt.setAttribute('text-anchor', 'middle');
+        bTxt.setAttribute('font-size', isLatin ? '5.4px' : '7px');
+        bTxt.setAttribute('font-weight', '600');
+        bTxt.setAttribute('fill', '#e2e8f0');
+        bTxt.setAttribute('pointer-events', 'none');
+        bTxt.textContent = getEnharmonicName(midi);
+        g.appendChild(bTxt);
 
         svg.appendChild(g);
     });
@@ -3422,8 +3502,9 @@ function updatePianoKeyboard(realMidis) {
 
     svg.querySelectorAll('.piano-key-group').forEach(g => {
         const rect = g.querySelector('.piano-key-rect');
-        if (!rect) return;
-        rect.setAttribute('fill', g.dataset.keyType === 'black' ? '#1f2937' : '#f8fafc');
+        if (rect) rect.setAttribute('fill', g.dataset.keyType === 'black' ? '#1f2937' : '#f8fafc');
+        const lbl = g.querySelector('.piano-key-label');
+        if (lbl && lbl.dataset.defaultFill) lbl.setAttribute('fill', lbl.dataset.defaultFill);
     });
 
     if (!Array.isArray(realMidis) || realMidis.length === 0) return;
@@ -3440,21 +3521,24 @@ function updatePianoKeyboard(realMidis) {
             : (isBlack ? '#0284c7' : '#38bdf8');
         rect.setAttribute('fill', fillCol);
 
-        if (highlightsGroup) {
+        const lbl = g.querySelector('.piano-key-label');
+        if (lbl) lbl.setAttribute('fill', isBlack ? '#ffffff' : '#09090b');
+
+        if (highlightsGroup && !isBlack) {
             const rx = parseFloat(rect.getAttribute('x'));
             const ry = parseFloat(rect.getAttribute('y'));
             const rw = parseFloat(rect.getAttribute('width'));
             const rh = parseFloat(rect.getAttribute('height'));
             const oct = Math.floor(midi / 12) - 1;
-            const noteLabel = getEnharmonicName(midi) + (isBlack ? '' : oct);
+            const noteLabel = getEnharmonicName(midi) + oct;
 
             const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
             txt.setAttribute('x', rx + rw / 2);
-            txt.setAttribute('y', isBlack ? (ry + rh - 10) : (ry + rh - 36));
+            txt.setAttribute('y', ry + rh - 38);
             txt.setAttribute('text-anchor', 'middle');
-            txt.setAttribute('font-size', isBlack ? '7.5px' : '9.5px');
+            txt.setAttribute('font-size', state.notationSystem === 'latin' ? '7.5px' : '9px');
             txt.setAttribute('font-weight', 'bold');
-            txt.setAttribute('fill', isBlack ? '#ffffff' : '#09090b');
+            txt.setAttribute('fill', '#09090b');
             txt.setAttribute('pointer-events', 'none');
             txt.textContent = noteLabel;
             highlightsGroup.appendChild(txt);
@@ -3484,11 +3568,109 @@ function drawFretboardWithCurrentSettings() {
     wrapper.className = 'visual-panels-stack';
     container.appendChild(wrapper);
 
+    const toolbar = document.createElement('div');
+    toolbar.id = 'visual-options-toolbar';
+    toolbar.className = 'flex flex-wrap items-center justify-between gap-2 bg-zinc-900/95 border border-zinc-700/80 rounded px-2.5 py-1.5 text-[11px] shrink-0';
+
+    const leftControls = document.createElement('div');
+    leftControls.className = 'flex flex-wrap items-center gap-2';
+
+    const chromaticLabel = document.createElement('label');
+    chromaticLabel.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-zinc-800 border border-zinc-600/80 text-zinc-200 cursor-pointer hover:border-amber-400 select-none';
+    const chromaticCb = document.createElement('input');
+    chromaticCb.type = 'checkbox';
+    chromaticCb.id = 'visual-chromatic-toggle';
+    chromaticCb.className = 'w-3.5 h-3.5 accent-amber-500 cursor-pointer';
+    chromaticCb.checked = !!state.fretboardChromatic;
+    chromaticCb.addEventListener('change', (e) => {
+        state.fretboardChromatic = e.target.checked;
+        drawFretboardWithCurrentSettings();
+    });
+    const chromaticSpan = document.createElement('span');
+    chromaticSpan.textContent = '🎵 Total cromático (12 notas)';
+    chromaticLabel.appendChild(chromaticCb);
+    chromaticLabel.appendChild(chromaticSpan);
+    leftControls.appendChild(chromaticLabel);
+
+    const multiLabel = document.createElement('label');
+    multiLabel.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-zinc-800 border border-zinc-600/80 text-zinc-200 cursor-pointer hover:border-emerald-400 select-none';
+    const multiCb = document.createElement('input');
+    multiCb.type = 'checkbox';
+    multiCb.id = 'visual-multinote-toggle';
+    multiCb.className = 'w-3.5 h-3.5 accent-emerald-500 cursor-pointer';
+    multiCb.checked = !!state.visualMultiNoteMode;
+    multiCb.addEventListener('change', (e) => {
+        state.visualMultiNoteMode = e.target.checked;
+        if (!state.visualMultiNoteMode && state.selectedVisualMidis && state.selectedVisualMidis.size > 1) {
+            const last = Array.from(state.selectedVisualMidis).pop();
+            state.selectedVisualMidis.clear();
+            if (last !== undefined) state.selectedVisualMidis.add(last);
+            applySelectedVisualMidisToUI();
+        } else {
+            updatePitchRelationBar(Array.from(state.selectedVisualMidis || []).sort((a, b) => a - b));
+        }
+    });
+    const multiSpan = document.createElement('span');
+    multiSpan.textContent = '🎼 Varias notas a la vez';
+    multiLabel.appendChild(multiCb);
+    multiLabel.appendChild(multiSpan);
+    leftControls.appendChild(multiLabel);
+
+    const notationGroup = document.createElement('div');
+    notationGroup.id = 'visual-notation-toggle';
+    notationGroup.className = 'inline-flex items-center rounded bg-zinc-800 border border-zinc-600/80 overflow-hidden';
+    const setNotationMode = (mode) => {
+        if (state.notationSystem === mode) return;
+        state.notationSystem = mode;
+        if (ui.notationSystemSelect) ui.notationSystemSelect.value = mode;
+        updateInstrumentSettings();
+    };
+    const btnAmer = document.createElement('button');
+    btnAmer.type = 'button';
+    btnAmer.className = `px-2 py-0.5 transition-colors ${state.notationSystem !== 'latin' ? 'bg-emerald-600 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-700'}`;
+    btnAmer.textContent = 'C D E';
+    btnAmer.title = 'Cifrado Americano (C D E F G A B)';
+    btnAmer.addEventListener('click', () => setNotationMode('american'));
+
+    const btnLat = document.createElement('button');
+    btnLat.type = 'button';
+    btnLat.className = `px-2 py-0.5 border-l border-zinc-600/80 transition-colors ${state.notationSystem === 'latin' ? 'bg-emerald-600 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-700'}`;
+    btnLat.textContent = 'Do Re Mi';
+    btnLat.title = 'Cifrado Latino (Do Re Mi Fa Sol La Si)';
+    btnLat.addEventListener('click', () => setNotationMode('latin'));
+
+    notationGroup.appendChild(btnAmer);
+    notationGroup.appendChild(btnLat);
+    leftControls.appendChild(notationGroup);
+
+    const actionBtns = document.createElement('div');
+    actionBtns.className = 'flex items-center gap-1.5';
+
+    const playChordBtn = document.createElement('button');
+    playChordBtn.type = 'button';
+    playChordBtn.id = 'visual-play-chord-btn';
+    playChordBtn.className = 'hidden px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors';
+    playChordBtn.textContent = '🔊 Oír acorde';
+    playChordBtn.addEventListener('click', playSelectedVisualChord);
+    actionBtns.appendChild(playChordBtn);
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.id = 'visual-clear-notes-btn';
+    clearBtn.className = 'hidden px-2 py-0.5 rounded bg-zinc-700 hover:bg-rose-600 text-zinc-100 font-bold transition-colors';
+    clearBtn.textContent = '✕ Limpiar';
+    clearBtn.addEventListener('click', clearSelectedVisualNotes);
+    actionBtns.appendChild(clearBtn);
+
+    toolbar.appendChild(leftControls);
+    toolbar.appendChild(actionBtns);
+    wrapper.appendChild(toolbar);
+
     const relBar = document.createElement('div');
     relBar.id = 'pitch-relation-bar';
     relBar.className = 'text-[11px] bg-zinc-900/95 border border-zinc-700/80 rounded px-2.5 py-1 text-center leading-snug shrink-0';
-    relBar.innerHTML = '<span class="text-zinc-400">Haz clic en cualquier tecla o traste (o toca tu MIDI) para ver cómo suena en Piano y dónde se escribe en cada instrumento.</span>';
     wrapper.appendChild(relBar);
+    updatePitchRelationBar([]);
 
     const isLatin = state.notationSystem === 'latin';
     const bStr = state.bassStrings || 4;
@@ -3530,6 +3712,11 @@ function drawFretboardWithCurrentSettings() {
             drawFretboard(fretStaticNotes, mount, tr, panelId);
         }
     });
+
+    if (!state.exerciseStarted && state.selectedVisualMidis && state.selectedVisualMidis.size > 0) {
+        const persistedMidis = Array.from(state.selectedVisualMidis).sort((a, b) => a - b);
+        highlightRealMidisOnVisuals(persistedMidis, null, true);
+    }
 }
 
 function drawBassFretboard(staticRealMidis = [], targetContainer = null) {
@@ -3595,13 +3782,18 @@ function drawBassFretboard(staticRealMidis = [], targetContainer = null) {
     staticGroup.setAttribute('id', 'fretboard-static-notes-bass'); svg.appendChild(staticGroup);
 
     const staticSet = new Set(staticRealMidis);
-    const rootNoteName = notesData.keySignatures[state.keySignature].notes[0];
+    const scaleNotes = notesData.keySignatures[state.keySignature]?.notes || ['C','D','E','F','G','A','B'];
+    const scalePitchClasses = new Set(
+        scaleNotes.map(n => notesData.chromaticMap[`${n}/4`]).filter(v => v !== undefined).map(v => ((v % 12) + 12) % 12)
+    );
+    const rootNoteName = scaleNotes[0];
     const rootMidiClass = notesData.chromaticMap[`${rootNoteName}/4`] !== undefined ? (notesData.chromaticMap[`${rootNoteName}/4`] % 12) : 0;
+    const showAllChromatic = !!state.fretboardChromatic;
 
     openRealMidis.forEach((openMidi, sIdx) => {
         for (let fret = 0; fret <= NUM_FRETS; fret++) {
             const realMidi = openMidi + fret;
-            if (fret > 0 && !staticSet.has(realMidi)) continue;
+            if (!showAllChromatic && fret > 0 && !staticSet.has(realMidi)) continue;
             const cx = fret === 0 ? startX - 20 : startX + (fret * fretWidth) - (fretWidth / 2);
             const cy = startY + (sIdx * stringHeight);
             const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
@@ -3609,10 +3801,16 @@ function drawBassFretboard(staticRealMidis = [], targetContainer = null) {
             g.style.cursor = 'pointer';
             g.addEventListener('click', () => handleVisualPitchClick(realMidi));
 
+            const pc = ((realMidi % 12) + 12) % 12;
+            const isTonic = pc === rootMidiClass;
+            const isInKey = scalePitchClasses.has(pc);
+            const fillCol = isTonic ? '#ef4444' : (isInKey ? '#0284c7' : '#52525b');
+            const strokeCol = (!isTonic && !isInKey) ? '#a1a1aa' : '#18181b';
+
             const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 9.5);
-            circle.setAttribute('fill', ((realMidi % 12) === rootMidiClass) ? '#ef4444' : '#0284c7');
-            circle.setAttribute('stroke', '#18181b'); circle.setAttribute('stroke-width', '1.5');
+            circle.setAttribute('fill', fillCol);
+            circle.setAttribute('stroke', strokeCol); circle.setAttribute('stroke-width', '1.4');
             g.appendChild(circle);
 
             const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -3704,16 +3902,26 @@ function drawFretboard(staticNotes = [], targetContainer = null, transposeOverri
     staticNotesGroup.setAttribute('id', `fretboard-static-notes-${panelId}`); svg.appendChild(staticNotesGroup);
     
     const transposeSt = transposeOverride !== null ? transposeOverride : (state.instrumentTranspose || 0);
-    const rootNoteName = notesData.keySignatures[state.keySignature].notes[0];
+    const scaleNotes = notesData.keySignatures[state.keySignature]?.notes || ['C','D','E','F','G','A','B'];
+    const scalePitchClasses = new Set(
+        scaleNotes.map(n => notesData.chromaticMap[`${n}/4`]).filter(v => v !== undefined).map(v => ((v % 12) + 12) % 12)
+    );
+    const rootNoteName = scaleNotes[0];
     const rootMidiClass = notesData.chromaticMap[`${rootNoteName}/4`] !== undefined ? (notesData.chromaticMap[`${rootNoteName}/4`] % 12) : 0;
+    const showAllChromatic = !!state.fretboardChromatic;
 
     tuning.forEach((openNote, i) => {
         const midiVal = notesData.chromaticMap[openNote] + transposeSt; const noteName = getEnharmonicName(midiVal);
+        const pc = ((midiVal % 12) + 12) % 12;
+        const isTonic = pc === rootMidiClass;
+        const isInKey = scalePitchClasses.has(pc);
+        const fillCol = isTonic ? '#ef4444' : ((isInKey || !showAllChromatic) ? '#3b82f6' : '#52525b');
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.classList.add('clickable-note'); g.dataset.note = openNote; g.dataset.transpose = String(transposeSt); g.addEventListener('click', handleFretboardNoteClick);
         const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         circle.setAttribute('cx', startX - 20); circle.setAttribute('cy', startY + (i * stringHeight)); circle.setAttribute('r', 9);
-        circle.setAttribute('fill', ((midiVal % 12) === rootMidiClass) ? '#ef4444' : '#3b82f6');
+        circle.setAttribute('fill', fillCol);
+        if (!isTonic && !isInKey && showAllChromatic) { circle.setAttribute('stroke', '#a1a1aa'); circle.setAttribute('stroke-width', '1.2'); }
         g.appendChild(circle);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', startX - 20); text.setAttribute('y', startY + (i * stringHeight));
@@ -3730,27 +3938,45 @@ function drawFretboard(staticNotes = [], targetContainer = null, transposeOverri
     
     const notePositions = []; const processedNotes = new Set();
     let minF = 1, maxF = NUM_FRETS;
-    if (state.fretPosition && state.fretPosition !== 'all') {
+    if (!showAllChromatic && state.fretPosition && state.fretPosition !== 'all') {
         const [f1, f2] = state.fretPosition.split('-').map(Number);
         minF = Math.max(1, f1); maxF = f2;
     }
-    staticNotes.forEach(note => {
-        if (notesData.guitarFretboard[note]) {
-             notesData.guitarFretboard[note].forEach(pos => {
-                if (pos.fret >= minF && pos.fret <= maxF && !processedNotes.has(`${pos.string}-${pos.fret}`)) { notePositions.push({note, ...pos}); processedNotes.add(`${pos.string}-${pos.fret}`); }
-            });
-        }
-    });
+
+    if (showAllChromatic) {
+        tuning.forEach((openNote, stringIdx) => {
+            const openWrittenMidi = notesData.chromaticMap[openNote];
+            for (let fret = 1; fret <= NUM_FRETS; fret++) {
+                const writtenMidi = openWrittenMidi + fret;
+                const noteKey = midiToNoteString(writtenMidi);
+                notePositions.push({ note: noteKey, string: stringIdx, fret });
+            }
+        });
+    } else {
+        staticNotes.forEach(note => {
+            if (notesData.guitarFretboard[note]) {
+                 notesData.guitarFretboard[note].forEach(pos => {
+                    if (pos.fret >= minF && pos.fret <= maxF && !processedNotes.has(`${pos.string}-${pos.fret}`)) { notePositions.push({note, ...pos}); processedNotes.add(`${pos.string}-${pos.fret}`); }
+                });
+            }
+        });
+    }
 
     notePositions.forEach(({note, string, fret}) => {
-        const midiVal = notesData.chromaticMap[note] + transposeSt; const noteName = getEnharmonicName(midiVal);
+        const writtenMidi = notesData.chromaticMap[note] !== undefined ? notesData.chromaticMap[note] : noteToMidiFast(note);
+        const midiVal = writtenMidi + transposeSt; const noteName = getEnharmonicName(midiVal);
+        const pc = ((midiVal % 12) + 12) % 12;
+        const isTonic = pc === rootMidiClass;
+        const isInKey = scalePitchClasses.has(pc);
+        const fillCol = isTonic ? '#ef4444' : (isInKey ? '#3b82f6' : '#52525b');
+        const strokeCol = (!isTonic && !isInKey) ? '#a1a1aa' : '#18181b';
         const cx = startX + (fret * fretWidth) - (fretWidth / 2); const cy = startY + (string * stringHeight);
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.classList.add('clickable-note'); g.dataset.note = note; g.dataset.transpose = String(transposeSt); g.addEventListener('click', handleFretboardNoteClick);
         const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 9);
-        circle.setAttribute('fill', ((midiVal % 12) === rootMidiClass) ? '#ef4444' : '#3b82f6');
-        circle.setAttribute('stroke', '#18181b'); circle.setAttribute('stroke-width', '1.5');
+        circle.setAttribute('fill', fillCol);
+        circle.setAttribute('stroke', strokeCol); circle.setAttribute('stroke-width', '1.4');
         g.appendChild(circle);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', cx); text.setAttribute('y', cy); text.textContent = noteName; text.classList.add('static-note-text');
@@ -3932,10 +4158,10 @@ function renderStave(notesToShow = null) {
         return;
     }
 
-    // En modo Piano (Gran Pentagrama) durante vista previa MIDI en vivo, repartir notas >= C4 a Sol y < C4 a Fa
-    if (isGrandStaff && state.isMidiPreview && !state.exerciseStarted && contentToDraw.length === 1) {
+    // En modo Piano (Gran Pentagrama) durante vista previa MIDI o selección múltiple en Mástil/Piano, repartir notas >= C4 a Sol y < C4 a Fa
+    if (isGrandStaff && !state.exerciseStarted && contentToDraw.length === 1 && (state.isMidiPreview || Array.isArray(contentToDraw[0]))) {
         const item = contentToDraw[0];
-        const allRaw = Array.isArray(item) ? item : [item];
+        const allRaw = (Array.isArray(item) ? [...item] : [item]).sort((a, b) => noteToMidiFast(a) - noteToMidiFast(b));
         const trebleRaw = allRaw.filter(n => noteToMidiFast(n) >= 60);
         const bassRaw = allRaw.filter(n => noteToMidiFast(n) < 60);
 
@@ -3943,9 +4169,16 @@ function renderStave(notesToShow = null) {
             const keys = rawList.map(n => n.toLowerCase());
             const sn = new VF.StaveNote({ clef: targetClef, keys, duration: 'q', auto_stem: false });
             sn.hasStem = () => false;
+            const keyNotes = notesData.keySignatures[state.keySignature]?.notes || [];
             keys.forEach((key, idx) => {
+                const noteLetter = key.charAt(0);
                 const accidental = key.split('/')[0].slice(1);
-                if (accidental) sn.addModifier(new VF.Accidental(accidental), idx);
+                const noteInKey = keyNotes.find(n => n.toLowerCase().startsWith(noteLetter));
+                const keyAcc = noteInKey && noteInKey.length > 1 ? noteInKey.slice(1).toLowerCase() : '';
+                if (state.exerciseType === 'armonia' || accidental !== keyAcc) {
+                    if (accidental) sn.addModifier(new VF.Accidental(accidental), idx);
+                    else if (state.exerciseType !== 'armonia' && keyAcc) sn.addModifier(new VF.Accidental('n'), idx);
+                }
             });
             return sn;
         };
@@ -4427,6 +4660,8 @@ async function startExercise() {
         state.measureRepeatCount = 0;
         state.currentRenderKey = null;
         state.pitchHistory = [];
+        if (state.selectedVisualMidis) state.selectedVisualMidis.clear();
+        state.manualNotesToDisplay = null;
         state.lastHitPitchClass = null;
         state.lastHitKey = null;
         state.micSilenceSinceLastHit = true;
