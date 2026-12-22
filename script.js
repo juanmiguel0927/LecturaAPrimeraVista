@@ -163,7 +163,7 @@ function initializeAppState() {
         activeCampaignStage: null, currentRenderKey: null, pitchHistory: [],
         micDeviceId: '', micSensitivity: 1.2, micToleranceCents: 40, micLatencyMs: 0, micEchoCancel: false,
         instrumentType: 'guitar', instrumentTranspose: 0, bassStrings: 4, pianoHandsMode: 'alternate', selectedVisualPanels: new Set(['guitar']), visualPanelsCustomized: false, notationSystem: 'american',
-        fretboardChromatic: false, visualMultiNoteMode: false, selectedVisualMidis: new Set(),
+        fretboardChromatic: false, visualMultiNoteMode: false, selectedVisualMidis: new Set(), selectedVisualSpellings: new Map(),
         isCalibratingMic: false, micMonitorRafId: null, micPanelCollapsed: false, configPanelCollapsed: false,
         waitStepMeasure: 0, waitStepIndex: 0, waitStepHitMs: 0, waitStepCooldownUntil: 0,
         waitStepMuteUntil: 0, waitStepNeedsFreshAttack: false,
@@ -1137,11 +1137,19 @@ function startMidiSynthNote(midiNote, velocity = 100) {
     state.midiVoices.set(midiNote, { oscs, env, filter });
 }
 
-function midiToNoteString(midiVal) {
+function getActiveEnharmonicMode() {
+    if (state.enharmonicPreference === 'flats') return 'flats';
+    if (state.enharmonicPreference === 'sharps') return 'sharps';
+    return notesData.keySignatures[state.keySignature]?.type === 'flat' ? 'flats' : 'sharps';
+}
+
+function midiToNoteString(midiVal, forceAccidental = null) {
     const octave = Math.floor(midiVal / 12) - 1;
     const pc = ((midiVal % 12) + 12) % 12;
-    const useFlats = state.enharmonicPreference === 'flats'
-        || (state.enharmonicPreference === 'auto' && notesData.keySignatures[state.keySignature]?.type === 'flat');
+    const useFlats = forceAccidental
+        ? (forceAccidental === 'flats')
+        : (state.enharmonicPreference === 'flats'
+            || (state.enharmonicPreference === 'auto' && notesData.keySignatures[state.keySignature]?.type === 'flat'));
     const sharpNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const flatNames  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
     return `${(useFlats ? flatNames : sharpNames)[pc]}/${octave}`;
@@ -3148,12 +3156,14 @@ function getChordName(notes) {
     return { name: '', figuredBass: [], root: null };
 }
 
-function getEnharmonicName(midiVal, forceSystem = null) {
+function getEnharmonicName(midiVal, forceSystem = null, forceAccidental = null) {
     const pc = ((midiVal % 12) + 12) % 12;
     const names = notesData.midiToEnharmonicName[pc];
     if (!names) return '';
     let baseName;
     if (names.sharp === names.flat) baseName = names.sharp;
+    else if (forceAccidental === 'sharps') baseName = names.sharp;
+    else if (forceAccidental === 'flats') baseName = names.flat;
     else if (state.enharmonicPreference === 'sharps') baseName = names.sharp;
     else if (state.enharmonicPreference === 'flats') baseName = names.flat;
     else baseName = notesData.keySignatures[state.keySignature].type === 'flat' ? names.flat : names.sharp;
@@ -3196,9 +3206,21 @@ function getActiveVisualPanels() {
     return [state.instrumentType === 'requinto' ? 'requinto' : 'guitar'];
 }
 
-function formatMidiWithOctave(midiVal) {
+function formatMidiWithOctave(midiVal, forceAccidental = null) {
     const oct = Math.floor(midiVal / 12) - 1;
-    return `${getEnharmonicName(midiVal)}${oct}`;
+    return `${getEnharmonicName(midiVal, null, forceAccidental)}${oct}`;
+}
+
+function setVisualEnharmonicPreference(pref) {
+    state.enharmonicPreference = pref;
+    if (ui.enharmonicSelect) ui.enharmonicSelect.value = pref;
+    if (!state.exerciseStarted && state.selectedVisualMidis && state.selectedVisualMidis.size === 1) {
+        const onlyMidi = Array.from(state.selectedVisualMidis)[0];
+        if (!state.selectedVisualSpellings) state.selectedVisualSpellings = new Map();
+        state.selectedVisualSpellings.set(onlyMidi, getActiveEnharmonicMode());
+        applySelectedVisualMidisToUI();
+    }
+    if (state.showFretboard) drawFretboardWithCurrentSettings();
 }
 
 function updatePitchRelationBar(realMidis) {
@@ -3212,25 +3234,26 @@ function updatePitchRelationBar(realMidis) {
     if (!bar) return;
     if (!Array.isArray(realMidis) || realMidis.length === 0) {
         const hint = state.visualMultiNoteMode
-            ? 'Modo varias notas activo: haz clic en varias teclas o trastes para ver acordes/intervalos a la vez.'
+            ? 'Modo varias notas activo: haz clic en varias teclas o trastes (puedes alternar ♯/♭ entre clics para combinar enarmónicos).'
             : 'Haz clic en cualquier tecla o traste (o toca tu MIDI) para ver cómo suena en Piano y dónde se escribe en cada instrumento.';
         bar.innerHTML = `<span class="text-zinc-400">${hint}</span>`;
         return;
     }
-    const pianoTxt = realMidis.map(formatMidiWithOctave).join(', ');
+    const spOf = (m) => (state.selectedVisualSpellings && state.selectedVisualSpellings.get(m)) || null;
+    const pianoTxt = realMidis.map(m => formatMidiWithOctave(m, spOf(m))).join(', ');
     const parts = [];
-    const guitarNotes = realMidis.filter(m => m >= 40 && m <= 79).map(m => formatMidiWithOctave(m + 12));
+    const guitarNotes = realMidis.filter(m => m >= 40 && m <= 79).map(m => formatMidiWithOctave(m + 12, spOf(m)));
     if (guitarNotes.length > 0) {
         parts.push(`<span class="text-amber-300">Guitarra: <strong>${guitarNotes.join(', ')}</strong> (Sol)</span>`);
     }
-    const requintoNotes = realMidis.filter(m => m >= 45 && m <= 84).map(m => formatMidiWithOctave(m + 7));
+    const requintoNotes = realMidis.filter(m => m >= 45 && m <= 84).map(m => formatMidiWithOctave(m + 7, spOf(m)));
     if (requintoNotes.length > 0) {
         parts.push(`<span class="text-purple-300">Requinto: <strong>${requintoNotes.join(', ')}</strong> (Sol)</span>`);
     }
     const bStr = state.bassStrings || 4;
     const bassMin = bStr >= 5 ? 23 : 28;
     const bassMax = bStr === 6 ? 63 : 58;
-    const bassNotes = realMidis.filter(m => m >= bassMin && m <= bassMax).map(m => formatMidiWithOctave(m + 12));
+    const bassNotes = realMidis.filter(m => m >= bassMin && m <= bassMax).map(m => formatMidiWithOctave(m + 12, spOf(m)));
     if (bassNotes.length > 0) {
         parts.push(`<span class="text-sky-300">Bajo ${bStr}c: <strong>${bassNotes.join(', ')}</strong> (Fa)</span>`);
     }
@@ -3248,7 +3271,10 @@ function applySelectedVisualMidisToUI() {
         return;
     }
     const soundingOff = getInstrumentSoundingOffset();
-    const staffNotes = sortedMidis.map(m => midiToNoteString(m - soundingOff));
+    const staffNotes = sortedMidis.map(m => {
+        const sp = (state.selectedVisualSpellings && state.selectedVisualSpellings.get(m)) || null;
+        return midiToNoteString(m - soundingOff, sp);
+    });
     state.manualNotesToDisplay = staffNotes.length === 1 ? [staffNotes[0]] : [staffNotes];
     renderStave(state.manualNotesToDisplay);
     highlightRealMidisOnVisuals(sortedMidis, null, true);
@@ -3262,7 +3288,8 @@ async function playSelectedVisualChord() {
         await initAudioEngine();
         const baseTime = audio.context.currentTime;
         sortedMidis.forEach((rm, idx) => {
-            const staffNote = midiToNoteString(rm - soundingOff);
+            const sp = (state.selectedVisualSpellings && state.selectedVisualSpellings.get(rm)) || null;
+            const staffNote = midiToNoteString(rm - soundingOff, sp);
             playNoteSound(staffNote, baseTime + idx * 0.02, 1.0);
         });
     } catch (e) {
@@ -3272,6 +3299,7 @@ async function playSelectedVisualChord() {
 
 function clearSelectedVisualNotes() {
     if (state.selectedVisualMidis) state.selectedVisualMidis.clear();
+    if (state.selectedVisualSpellings) state.selectedVisualSpellings.clear();
     applySelectedVisualMidisToUI();
 }
 
@@ -3286,23 +3314,29 @@ function getFretboardKeyForRealMidi(realMidi, transposeSt = 0) {
 async function handleVisualPitchClick(realMidi) {
     if (state.exerciseStarted || isNaN(realMidi)) return;
     if (!state.selectedVisualMidis) state.selectedVisualMidis = new Set();
+    if (!state.selectedVisualSpellings) state.selectedVisualSpellings = new Map();
 
     let shouldPlay = true;
+    const activeSpelling = getActiveEnharmonicMode();
     if (state.visualMultiNoteMode) {
         if (state.selectedVisualMidis.has(realMidi)) {
             state.selectedVisualMidis.delete(realMidi);
+            state.selectedVisualSpellings.delete(realMidi);
             shouldPlay = false;
         } else {
             state.selectedVisualMidis.add(realMidi);
+            state.selectedVisualSpellings.set(realMidi, activeSpelling);
         }
     } else {
         state.selectedVisualMidis.clear();
+        state.selectedVisualSpellings.clear();
         state.selectedVisualMidis.add(realMidi);
+        state.selectedVisualSpellings.set(realMidi, activeSpelling);
     }
 
     if (shouldPlay) {
         const staffMidi = realMidi - getInstrumentSoundingOffset();
-        const staffNote = midiToNoteString(staffMidi);
+        const staffNote = midiToNoteString(staffMidi, activeSpelling);
         try {
             await initAudioEngine();
             playNoteSound(staffNote, audio.context.currentTime, 0.7);
@@ -3642,6 +3676,26 @@ function drawFretboardWithCurrentSettings() {
     notationGroup.appendChild(btnAmer);
     notationGroup.appendChild(btnLat);
     leftControls.appendChild(notationGroup);
+
+    const enharmonicGroup = document.createElement('div');
+    enharmonicGroup.id = 'visual-enharmonic-toggle';
+    enharmonicGroup.className = 'inline-flex items-center rounded bg-zinc-800 border border-zinc-600/80 overflow-hidden';
+    const enhOptions = [
+        { val: 'auto', label: 'Auto', title: 'Enarmónicos según la armadura' },
+        { val: 'sharps', label: '♯', title: 'Escribir con Sostenidos (F♯, C♯, G♯...)' },
+        { val: 'flats', label: '♭', title: 'Escribir con Bemoles (G♭, D♭, A♭...)' }
+    ];
+    enhOptions.forEach((opt, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isActive = (state.enharmonicPreference || 'auto') === opt.val;
+        btn.className = `px-2 py-0.5 ${idx > 0 ? 'border-l border-zinc-600/80 ' : ''}transition-colors ${isActive ? 'bg-amber-600 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-700'}`;
+        btn.textContent = opt.label;
+        btn.title = opt.title;
+        btn.addEventListener('click', () => setVisualEnharmonicPreference(opt.val));
+        enharmonicGroup.appendChild(btn);
+    });
+    leftControls.appendChild(enharmonicGroup);
 
     const actionBtns = document.createElement('div');
     actionBtns.className = 'flex items-center gap-1.5';
@@ -4661,6 +4715,7 @@ async function startExercise() {
         state.currentRenderKey = null;
         state.pitchHistory = [];
         if (state.selectedVisualMidis) state.selectedVisualMidis.clear();
+        if (state.selectedVisualSpellings) state.selectedVisualSpellings.clear();
         state.manualNotesToDisplay = null;
         state.lastHitPitchClass = null;
         state.lastHitKey = null;
@@ -6582,7 +6637,7 @@ function attachEventListeners() {
     ui.noteVolume.addEventListener('input', (e) => state.noteVolume = parseFloat(e.target.value));
     ui.metronomeVolume.addEventListener('input', (e) => state.metronomeVolume = parseFloat(e.target.value));
     ui.metronomeSoundSelect.addEventListener('change', (e) => state.metronomeSound = e.target.value);
-    ui.enharmonicSelect.addEventListener('change', (e) => { state.enharmonicPreference = e.target.value; if (state.showFretboard) drawFretboardWithCurrentSettings(); });
+    ui.enharmonicSelect.addEventListener('change', (e) => { setVisualEnharmonicPreference(e.target.value); });
     ui.cipherTypeSelect.addEventListener('change', (e) => { 
         state.cipherType = e.target.value; 
         renderStave(state.exerciseStarted ? state.currentDisplayedContent : state.manualNotesToDisplay); 

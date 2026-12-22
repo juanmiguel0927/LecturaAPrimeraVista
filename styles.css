@@ -312,8 +312,10 @@ body.light-mode #fretboard-container { background-color: #e5e7eb; }
 body.light-mode #visual-options-toolbar,
 body.light-mode #pitch-relation-bar { background-color: #f8fafc; border-color: #cbd5e1; color: #1f2937; }
 body.light-mode #visual-options-toolbar label { background-color: #e2e8f0; border-color: #cbd5e1; color: #1f2937; }
-body.light-mode #visual-notation-toggle { background-color: #e2e8f0; border-color: #cbd5e1; }
-body.light-mode #visual-notation-toggle button:not(.bg-emerald-600) { color: #334155; }
+body.light-mode #visual-notation-toggle,
+body.light-mode #visual-enharmonic-toggle { background-color: #e2e8f0; border-color: #cbd5e1; }
+body.light-mode #visual-notation-toggle button:not(.bg-emerald-600),
+body.light-mode #visual-enharmonic-toggle button:not(.bg-amber-600) { color: #334155; }
 body.light-mode input[type="radio"]:not(:checked) + .radio-label { background-color: #d1d5db; color: #4b5563; }
 
 .achievement-card { transition: all 0.3s ease; }
