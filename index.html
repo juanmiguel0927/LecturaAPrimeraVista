@@ -515,6 +515,14 @@
                     </select>
                 </div>
                 <div class="flex flex-row items-center justify-between w-full gap-2">
+                     <label for="metronome-subdivision-select" class="text-zinc-400 whitespace-nowrap text-xs">Subdivisión:</label>
+                     <select id="metronome-subdivision-select" class="p-1 text-xs w-32 rounded bg-zinc-700 text-white border border-zinc-600 focus:outline-none">
+                         <option value="1" selected>1x Negra</option>
+                         <option value="2">2x Corcheas</option>
+                         <option value="3">3x Tresillos</option>
+                     </select>
+                </div>
+                <div class="flex flex-row items-center justify-between w-full gap-2">
                      <label for="synth-type-select" class="text-zinc-400 whitespace-nowrap text-xs">Timbre Sonido:</label>
                      <select id="synth-type-select" class="p-1 text-xs w-32 rounded bg-zinc-700 text-white border border-zinc-600 focus:outline-none">
                          <option value="guitar" selected>🎸 Guitarra</option>
@@ -665,6 +673,10 @@
                     <button id="show-tuner-btn" class="bg-purple-600 hover:bg-purple-500 text-white font-bold py-2 px-6 rounded-full shadow-lg transform hover:scale-105 transition-all duration-300">Afinador</button>
                     <span class="tooltiptext">Atajo: T</span>
                 </div>
+                <div class="tooltip">
+                    <button id="show-ear-training-btn" class="bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2 px-6 rounded-full shadow-lg transform hover:scale-105 transition-all duration-300">🎧 Oído</button>
+                    <span class="tooltiptext">Entrenamiento auditivo: notas e intervalos</span>
+                </div>
             </div>
         </div>
         
@@ -745,6 +757,32 @@
                     <p class="text-zinc-400 mb-6">Completa ejercicios y mantén tu racha para desbloquear estos logros.</p>
                     <div id="achievements-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[60vh] overflow-y-auto pr-2">
                     </div>
+                </div>
+            </div>
+
+            <!-- Modal de Entrenamiento Auditivo (Ear Training) -->
+            <div id="ear-training-modal" class="modal-overlay hidden z-[1010]">
+                <div class="modal-content text-center bg-zinc-800 border-2 border-cyan-500 shadow-2xl" style="width: 560px;">
+                    <span class="modal-close text-cyan-400" id="close-ear-training-btn">×</span>
+                    <h2 class="text-2xl font-extrabold text-cyan-400 mb-1">🎧 Entrenamiento Auditivo</h2>
+                    <p class="text-xs text-zinc-400 mb-4">Escucha la nota o el intervalo e identifícalo haciendo clic (o tocándolo en tu teclado MIDI).</p>
+                    <div class="flex flex-wrap items-center justify-center gap-2 mb-4 text-xs">
+                        <select id="ear-mode-select" class="p-1.5 rounded-lg bg-zinc-700 text-white border border-zinc-600">
+                            <option value="note" selected>Notas sueltas</option>
+                            <option value="interval">Intervalos (2ª a 8ª)</option>
+                        </select>
+                        <select id="ear-pool-select" class="p-1.5 rounded-lg bg-zinc-700 text-white border border-zinc-600">
+                            <option value="diatonic" selected>Diatónico (Tonalidad actual)</option>
+                            <option value="chromatic">Total cromático (12 notas)</option>
+                        </select>
+                        <span id="ear-score-display" class="px-2.5 py-1 rounded-full bg-zinc-900 border border-cyan-500/40 text-cyan-300 font-bold">0 / 0 · Racha: 0</span>
+                    </div>
+                    <div class="flex justify-center gap-3 mb-4">
+                        <button type="button" id="ear-play-btn" class="px-5 py-2 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-sm shadow">🔊 Escuchar</button>
+                        <button type="button" id="ear-next-btn" class="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow">⏭️ Siguiente</button>
+                    </div>
+                    <p id="ear-feedback" class="text-sm font-bold min-h-[1.5rem] mb-3 text-zinc-300">Pulsa «🔊 Escuchar» para comenzar.</p>
+                    <div id="ear-options-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
                 </div>
             </div>
 

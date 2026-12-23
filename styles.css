@@ -155,6 +155,9 @@ input[type="radio"]:checked + .radio-label { background-color: #374151; color: #
 #main-display-area:-webkit-full-screen #visual-options-toolbar,
 #main-display-area:fullscreen #visual-options-toolbar,
 #main-display-area.app-fullscreen-mode #visual-options-toolbar,
+#main-display-area:-webkit-full-screen #visual-scale-toolbar,
+#main-display-area:fullscreen #visual-scale-toolbar,
+#main-display-area.app-fullscreen-mode #visual-scale-toolbar,
 #main-display-area:-webkit-full-screen #pitch-relation-bar,
 #main-display-area:fullscreen #pitch-relation-bar,
 #main-display-area.app-fullscreen-mode #pitch-relation-bar {
@@ -310,8 +313,11 @@ body.light-mode .text-white { color: #111827; }
 body.light-mode .border-zinc-600 { border-color: #d1d5db; }
 body.light-mode #fretboard-container { background-color: #e5e7eb; }
 body.light-mode #visual-options-toolbar,
+body.light-mode #visual-scale-toolbar,
 body.light-mode #pitch-relation-bar { background-color: #f8fafc; border-color: #cbd5e1; color: #1f2937; }
-body.light-mode #visual-options-toolbar label { background-color: #e2e8f0; border-color: #cbd5e1; color: #1f2937; }
+body.light-mode #visual-options-toolbar label,
+body.light-mode #visual-scale-toolbar label,
+body.light-mode #visual-scale-toolbar select { background-color: #e2e8f0; border-color: #cbd5e1; color: #1f2937; }
 body.light-mode #visual-notation-toggle,
 body.light-mode #visual-enharmonic-toggle { background-color: #e2e8f0; border-color: #cbd5e1; }
 body.light-mode #visual-notation-toggle button:not(.bg-emerald-600),
